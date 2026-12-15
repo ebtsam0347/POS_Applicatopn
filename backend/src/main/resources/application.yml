@@ -1,0 +1,81 @@
+spring:
+  application:
+    name: pos
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:pos}
+    username: ${DB_USER:pos}
+    password: ${DB_PASSWORD:pos}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: Asia/Karachi
+  flyway:
+    enabled: true
+    schemas: auth,core,catalog,party,accounting,inventory,sales
+    locations: classpath:db/migration
+
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+
+server:
+  port: ${SERVER_PORT:8080}
+  forward-headers-strategy: framework
+  error:
+    include-message: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    try-it-out-enabled: true
+    persist-authorization: true
+
+pos:
+  auth:
+    jwt:
+      issuer: pos
+      access-token-ttl: 15m
+      refresh-token-ttl: 7d
+      # PEM files mounted in production (see docker-compose.yml). When both are
+      # empty a key pair is generated at start-up: fine for development, but every
+      # restart then signs everybody out.
+      private-key-location: ${POS_JWT_PRIVATE_KEY_LOCATION:}
+      public-key-location: ${POS_JWT_PUBLIC_KEY_LOCATION:}
+    refresh-cookie:
+      name: pos_refresh
+      path: /api/auth
+      # true behind HTTPS (Caddy); false only for plain-HTTP local development.
+      secure: ${POS_COOKIE_SECURE:true}
+    lockout:
+      max-failed-attempts: 5
+      lock-minutes: 15
+    login-rate-limit:
+      max-attempts-per-ip: 20
+      window-minutes: 5
+    override-token-ttl: 2m
+    bootstrap-admin:
+      username: admin
+      password: ${POS_BOOTSTRAP_ADMIN_PASSWORD:}
+      full-name: Owner
+
+  shopify:
+    # Admin API access for the one-time product import (Shopify admin › Settings ›
+    # Apps › Develop apps: scope read_products). Leave empty to hide the import.
+    shop-domain: ${POS_SHOPIFY_SHOP_DOMAIN:}
+    access-token: ${POS_SHOPIFY_ACCESS_TOKEN:}
+    api-version: 2025-10

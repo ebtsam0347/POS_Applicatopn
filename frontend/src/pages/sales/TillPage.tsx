@@ -1,0 +1,600 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  Alert, App, AutoComplete, Avatar, Button, Empty, Flex, Form, Input, InputNumber, Modal, Popover, Segmented, Select, Spin,
+  Tooltip, Typography, theme as antdTheme,
+} from 'antd';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import {
+  ArrowLeft, Barcode, CheckCircle2, Clock, Minus, Percent, Plus, Printer, ReceiptText, ScanLine, Trash2, UserPlus, X,
+} from 'lucide-react';
+import dayjs from 'dayjs';
+import { useAuth, useCan } from '@/auth';
+import { http } from '@/lib/http';
+import { ApiError, errorMessage } from '@/lib/api-error';
+import { amount, rupees } from '@/lib/format';
+import { useDebounced } from '@/lib/use-debounced';
+import { KbdHint } from '@/components/KbdHint';
+import { IdleLock } from '@/components/IdleLock';
+import { initialsFrom, primaryRoleLabel } from '@/surfaces/shell/Topbar/UserMenu';
+import { optionsLabel, type VariantLookup } from '@/pages/catalog/api';
+import type { Page } from '@/pages/admin/api';
+import { OpenShiftCard, ShiftDrawer, SummaryBody } from './ShiftPanels';
+import { ManagerApproval } from './ManagerApproval';
+import { Receipt, printReceipt } from './Receipt';
+import { round2, roundTo, salesApi, type Customer, type Invoice, type ShiftSummary, type Till } from './api';
+
+const { useToken } = antdTheme;
+
+type CartLine = { key: string; item: VariantLookup; qty: number; discPercent?: number; discAmount?: number };
+type Discount = { percent?: number; amount?: number };
+type PayRow = { code: string; amount: number | null; reference?: string };
+
+const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
+
+function lineDiscount(l: CartLine): number {
+  const gross = l.item.price * l.qty;
+  if (l.discAmount) return Math.min(round2(l.discAmount), gross);
+  if (l.discPercent) return Math.min(round2((gross * l.discPercent) / 100), gross);
+  return 0;
+}
+
+/** The till: scan, bill, take payment, print. Full screen, keyboard first (F2 scan, F8 pay, Esc clear). */
+export function TillPage() {
+  const { token } = useToken();
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const till = useQuery({ queryKey: ['till'], queryFn: salesApi.till });
+
+  if (till.isLoading) {
+    return <Flex align="center" justify="center" style={{ height: '100dvh' }}><Spin size="large" /></Flex>;
+  }
+  if (till.isError || !till.data) {
+    return <Alert type="error" showIcon title={errorMessage(till.error)} style={{ margin: 24 }} />;
+  }
+  return (
+    <div style={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', background: token.colorBgLayout, color: token.colorText }}>
+      <TillBody till={till.data} userName={user?.fullName ?? ''} role={user ? primaryRoleLabel(user.roles) : ''}
+        refresh={() => void qc.invalidateQueries({ queryKey: ['till'] })} />
+      <IdleLock />
+    </div>
+  );
+}
+
+function TillBody({ till, userName, role, refresh }: { till: Till; userName: string; role: string; refresh: () => void }) {
+  const [shiftOpen, setShiftOpen] = useState(false);
+  const [closed, setClosed] = useState<ShiftSummary | null>(null);
+  return (
+    <>
+      <TillHeader till={till} userName={userName} role={role} onShift={() => setShiftOpen(true)} />
+      {till.shift ? <Register till={till} /> : <OpenShiftCard onOpened={refresh} />}
+      <ShiftDrawer till={till} open={shiftOpen} onClose={() => setShiftOpen(false)}
+        onClosed={(s) => { setShiftOpen(false); setClosed(s); refresh(); }} />
+      <Modal open={!!closed} title={`Shift ${closed?.shift.shiftNo} closed`} footer={<Button type="primary" onClick={() => setClosed(null)}>Done</Button>}
+        onCancel={() => setClosed(null)} width={560}>
+        {closed && <SummaryBody s={closed} />}
+      </Modal>
+    </>
+  );
+}
+
+function TillHeader({ till, userName, role, onShift }: { till: Till; userName: string; role: string; onShift: () => void }) {
+  const { token } = useToken();
+  return (
+    <header style={{
+      display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: '10px 20px', minHeight: 60,
+      background: 'var(--app-topbar-bg)', borderBottom: '1px solid var(--app-topbar-border)', color: 'var(--app-topbar-text)',
+    }}>
+      <Tooltip title="Back office">
+        <Link to="/" aria-label="Back office" style={{ color: 'inherit', display: 'inline-flex' }}><ArrowLeft size={18} /></Link>
+      </Tooltip>
+      <span aria-hidden style={{
+        width: 34, height: 34, borderRadius: 8, display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 13,
+        background: 'var(--app-sidebar-bg)', color: 'var(--app-sidebar-icon-active)',
+      }}>UG</span>
+      <Typography.Text strong style={{ fontSize: 16 }}>{till.shop.name} · Till</Typography.Text>
+      <span style={{ fontSize: 13, padding: '5px 10px', borderRadius: 999, background: token.colorFillTertiary }}>{till.branchName}</span>
+      {till.shift && (
+        <span style={{ fontSize: 13, color: 'var(--app-topbar-text-muted)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Clock size={14} /> Shift {till.shift.shiftNo} · since {dayjs(till.shift.openedAt).format('h:mm A')}
+        </span>
+      )}
+      <div style={{ flex: 1 }} />
+      <Link to="/sales/invoices"><Button icon={<ReceiptText size={16} />}>Bills</Button></Link>
+      {till.shift && <Button onClick={onShift}>Shift &amp; cash</Button>}
+      <Flex align="center" gap={8}>
+        <Avatar size={32} style={{ background: token.colorPrimaryBg, color: token.colorPrimary, fontWeight: 600 }}>{initialsFrom(userName || '?')}</Avatar>
+        <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
+          <span style={{ fontSize: 13, fontWeight: 500 }}>{userName}</span>
+          <span style={{ fontSize: 11, color: 'var(--app-topbar-text-muted)' }}>{role}</span>
+        </span>
+      </Flex>
+    </header>
+  );
+}
+
+// ------------------------------------------------------------------ register
+
+function Register({ till }: { till: Till }) {
+  const { token } = useToken();
+  const { message } = App.useApp();
+  const qc = useQueryClient();
+  const canAddCustomer = useCan('party.customers.write');
+  const [lines, setLines] = useState<CartLine[]>([]);
+  const [billDisc, setBillDisc] = useState<Discount>({});
+  const [customer, setCustomer] = useState<Customer | null>(null);
+  const [salesmanId, setSalesmanId] = useState<number | undefined>();
+  const [mode, setMode] = useState<'single' | 'split'>('single');
+  const [method, setMethod] = useState(till.paymentMethods[0]?.code ?? 'CASH');
+  const [received, setReceived] = useState<number | null>(null);
+  const [reference, setReference] = useState('');
+  const [split, setSplit] = useState<PayRow[]>([]);
+  const [idemKey, setIdemKey] = useState(newKey);
+  const [busy, setBusy] = useState(false);
+  const [approval, setApproval] = useState<string | null>(null);
+  const [done, setDone] = useState<Invoice | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const scanRef = useRef<{ focus: () => void } | null>(null);
+
+  // ---- totals (same rules as the server)
+  const gross = round2(lines.reduce((s, l) => s + l.item.price * l.qty, 0));
+  const lineDisc = round2(lines.reduce((s, l) => s + lineDiscount(l), 0));
+  const afterLines = round2(gross - lineDisc);
+  const billDiscount = billDisc.amount ? Math.min(round2(billDisc.amount), afterLines)
+    : billDisc.percent ? Math.min(round2((afterLines * billDisc.percent) / 100), afterLines) : 0;
+  const discount = round2(lineDisc + billDiscount);
+  const exact = round2(gross - discount);
+  const total = roundTo(exact, till.roundTo);
+  const roundOff = round2(total - exact);
+  const pieces = lines.reduce((s, l) => s + l.qty, 0);
+  const discountPct = gross > 0 ? (discount * 100) / gross : 0;
+  const overLimit = discountPct > till.maxDiscountPercent + 1e-9;
+
+  const methodOf = (code: string) => till.paymentMethods.find((m) => m.code === code);
+  const kind = methodOf(method)?.kind ?? 'CASH';
+  const payments = useMemo(() => {
+    if (mode === 'split') {
+      return split.filter((r) => (r.amount ?? 0) > 0).map((r) => ({ methodCode: r.code, amount: r.amount!, reference: r.reference || undefined }));
+    }
+    if (total <= 0) return [];
+    if (kind === 'CASH') return [{ methodCode: method, amount: received ?? total }];
+    return [{ methodCode: method, amount: total, reference: reference || undefined }];
+  }, [mode, split, total, kind, method, received, reference]);
+  const tendered = round2(payments.reduce((s, p) => s + p.amount, 0));
+  const nonCash = round2(payments.filter((p) => methodOf(p.methodCode)?.kind !== 'CASH').reduce((s, p) => s + p.amount, 0));
+  const change = round2(Math.max(0, tendered - total));
+  const due = round2(Math.max(0, total - tendered));
+  const needsCustomer = payments.some((p) => methodOf(p.methodCode)?.kind === 'CREDIT') && !customer;
+  const payProblem = lines.length === 0 ? 'Scan an item to start'
+    : due > 0 ? `Rs ${amount(due, false)} still due`
+    : nonCash > total ? 'Only cash can give change'
+    : needsCustomer ? 'Pick the customer for a sale on account' : null;
+
+  const add = useCallback((item: VariantLookup) => {
+    setDone(null);
+    setError(null);
+    setLines((ls) => {
+      const i = ls.findIndex((l) => l.item.variantId === item.variantId && !l.discAmount && !l.discPercent);
+      if (i >= 0) return ls.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l));
+      return [...ls, { key: newKey(), item, qty: 1 }];
+    });
+  }, []);
+
+  const reset = useCallback(() => {
+    setLines([]); setBillDisc({}); setCustomer(null); setSalesmanId(undefined); setMode('single');
+    setMethod(till.paymentMethods[0]?.code ?? 'CASH'); setReceived(null); setReference(''); setSplit([]);
+    setIdemKey(newKey()); setError(null);
+    setTimeout(() => scanRef.current?.focus(), 0);
+  }, [till.paymentMethods]);
+
+  const pay = useCallback(async (overrideToken?: string) => {
+    if (payProblem || busy) return;
+    if (overLimit && !till.canOverrideDiscount && !overrideToken) {
+      setApproval(`The discount is ${discountPct.toFixed(1)}%, above your limit of ${till.maxDiscountPercent}%.`);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const inv = await salesApi.checkout({
+        idempotencyKey: idemKey,
+        customerId: customer?.id,
+        salesmanId,
+        lines: lines.map((l) => ({ variantId: l.item.variantId, qty: l.qty, discountAmount: l.discAmount, discountPercent: l.discPercent })),
+        billDiscountAmount: billDisc.amount,
+        billDiscountPercent: billDisc.percent,
+        payments,
+        overrideToken,
+      });
+      setDone(inv);
+      reset();
+      void qc.invalidateQueries({ queryKey: ['shift-summary'] });
+      void qc.invalidateQueries({ queryKey: ['stock'] });
+      setTimeout(printReceipt, 50);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'DISCOUNT_NEEDS_APPROVAL') setApproval(e.message);
+      else setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }, [payProblem, busy, overLimit, till, discountPct, idemKey, customer, salesmanId, lines, billDisc, payments, reset, qc]);
+
+  // ---- keyboard: F2 scan, F8 pay, Esc clear
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'F2') { e.preventDefault(); scanRef.current?.focus(); }
+      if (e.key === 'F8') { e.preventDefault(); void pay(); }
+      if (e.key === 'Escape' && lines.length && !document.querySelector('.ant-modal-wrap, .ant-drawer-open')) {
+        e.preventDefault();
+        reset();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pay, reset, lines.length]);
+
+  const card = { background: token.colorBgContainer, border: `1px solid ${token.colorBorderSecondary}`, borderRadius: 12 } as const;
+
+  return (
+    <main style={{ flex: 1, display: 'flex', flexWrap: 'wrap', gap: 20, padding: '20px 24px', alignItems: 'stretch' }}>
+      {/* ---------------- left: scan + cart */}
+      <section style={{ flex: '999 1 620px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <ScanBox onPick={add} inputRef={scanRef} />
+        <div style={{ ...card, flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 360 }}>
+          <CartHeader />
+          <div style={{ flex: 1, overflowY: 'auto' }}>
+            {lines.length === 0 ? (
+              <Empty style={{ marginTop: 60 }} image={<ScanLine size={44} strokeWidth={1.25} color={token.colorTextQuaternary} />}
+                description={done ? `Bill ${done.invoiceNo} saved. Scan the next item.` : 'Scan a barcode or search to add items'} />
+            ) : lines.map((l) => (
+              <CartRow key={l.key} line={l}
+                onQty={(q) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: q } : x)))}
+                onDiscount={(d) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, discAmount: d.amount, discPercent: d.percent } : x)))}
+                onRemove={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} />
+            ))}
+          </div>
+          <Flex wrap gap={10} style={{ padding: '12px 20px', borderTop: `1px solid ${token.colorBorderSecondary}`, background: token.colorFillQuaternary }}>
+            <DiscountButton label="Bill discount" value={billDisc} onChange={setBillDisc} max={afterLines} disabled={!lines.length} />
+            {done && (
+              <Button icon={<Printer size={16} />} onClick={() => printReceipt()}>Reprint {done.invoiceNo}</Button>
+            )}
+            <div style={{ flex: 1 }} />
+            <Button danger disabled={!lines.length} onClick={reset}>Clear <KbdHint keys="Esc" style={{ marginLeft: 6 }} /></Button>
+          </Flex>
+        </div>
+      </section>
+
+      {/* ---------------- right: customer, totals, payment */}
+      <aside style={{ flex: '1 1 380px', maxWidth: 460, display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div style={{ ...card, padding: 16, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>Customer</Typography.Text>
+            <CustomerPicker value={customer} onChange={setCustomer} canAdd={canAddCustomer} />
+          </div>
+          <div>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>Salesman</Typography.Text>
+            <Select allowClear value={salesmanId} onChange={setSalesmanId} placeholder="None" style={{ width: '100%' }}
+              options={till.salesmen.map((s) => ({ value: s.id, label: s.name }))} />
+          </div>
+        </div>
+
+        <div style={{ ...card, padding: 20, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <Row label={`Subtotal · ${pieces} piece${pieces === 1 ? '' : 's'}`} value={rupees(gross)} />
+          {discount > 0 && (
+            <Row label={<>Discount {overLimit && <Typography.Text type="warning" style={{ fontSize: 12 }}>· needs approval</Typography.Text>}</>}
+              value={<span style={{ color: token.colorSuccess }}>−{rupees(discount)}</span>} />
+          )}
+          {roundOff !== 0 && <Row label="Rounding" value={`${roundOff > 0 ? '+' : '−'}${rupees(Math.abs(roundOff))}`} />}
+          <div style={{ height: 1, background: token.colorBorderSecondary, margin: '4px 0' }} />
+          <Flex justify="space-between" align="baseline">
+            <Typography.Text strong style={{ fontSize: 15 }}>Total</Typography.Text>
+            <span className="money" style={{ fontSize: 38, fontWeight: 700, letterSpacing: '-0.02em', color: token.colorTextHeading }}>{rupees(total)}</span>
+          </Flex>
+        </div>
+
+        <div style={{ ...card, padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <Segmented block value={mode} onChange={(v) => {
+            setMode(v as 'single' | 'split');
+            if (v === 'split' && split.length === 0) setSplit([{ code: till.paymentMethods[0]?.code ?? 'CASH', amount: total || null }]);
+          }} options={[{ label: 'One method', value: 'single' }, { label: 'Split', value: 'split' }]} />
+
+          {mode === 'single' ? (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+                {till.paymentMethods.map((m) => (
+                  <Button key={m.code} size="large" type={method === m.code ? 'primary' : 'default'} ghost={method === m.code}
+                    style={{ height: 46, fontWeight: 600 }} onClick={() => { setMethod(m.code); setReceived(null); setReference(''); }}>
+                    {m.name}
+                  </Button>
+                ))}
+              </div>
+              {kind === 'CASH' ? (
+                <>
+                  <InputNumber size="large" min={0} max={99_999_999} precision={0} prefix="Rs" placeholder={`Cash received (${amount(total, false)})`}
+                    value={received} onChange={setReceived} style={{ width: '100%' }} onPressEnter={() => void pay()} />
+                  <Flex gap={6} wrap>
+                    {quickCash(total).map((v) => (
+                      <Button key={v} size="small" onClick={() => setReceived(v)}>{v === total ? 'Exact' : amount(v, false)}</Button>
+                    ))}
+                  </Flex>
+                  <Row label="Change to return" value={<strong style={{ color: token.colorSuccess, fontSize: 18 }}>{rupees(change)}</strong>} />
+                </>
+              ) : kind !== 'CREDIT' ? (
+                <Input size="large" placeholder="Reference (last 4 digits / transaction ID)" maxLength={60}
+                  value={reference} onChange={(e) => setReference(e.target.value)} />
+              ) : (
+                <Typography.Text type="secondary">The full amount goes on the customer's account.</Typography.Text>
+              )}
+            </>
+          ) : (
+            <SplitRows till={till} rows={split} onChange={setSplit} due={due} />
+          )}
+
+          {error && <Alert type="error" showIcon title={error} closable onClose={() => setError(null)} />}
+          <Button type="primary" size="large" disabled={!!payProblem} loading={busy} onClick={() => void pay()}
+            style={{ height: 60, fontSize: 18, fontWeight: 600 }}>
+            {payProblem ?? <>Pay {rupees(total)} <span style={{ opacity: 0.7, fontSize: 13, marginLeft: 8 }}>F8</span></>}
+          </Button>
+        </div>
+      </aside>
+
+      <ManagerApproval open={!!approval} reason={approval ?? ''} permission="sales.discounts.override" action="sale.discount"
+        onCancel={() => setApproval(null)}
+        onApproved={(t, name) => { setApproval(null); message.success(`Approved by ${name}`); void pay(t); }} />
+      {done && <Receipt invoice={done} />}
+      {done && <SavedToast invoice={done} />}
+    </main>
+  );
+}
+
+/** Exact, then the notes a customer usually hands over (next 500, 1000, 5000 above the total). */
+function quickCash(total: number): number[] {
+  if (total <= 0) return [];
+  const out = new Set<number>([total]);
+  for (const step of [500, 1000, 5000]) {
+    const up = Math.ceil(total / step) * step;
+    out.add(up > total ? up : up + step);
+  }
+  return [...out].sort((a, b) => a - b).slice(0, 4);
+}
+
+function Row({ label, value }: { label: ReactNode; value: ReactNode }) {
+  const { token } = useToken();
+  return (
+    <Flex justify="space-between" align="center" style={{ fontSize: 15 }}>
+      <span style={{ color: token.colorTextSecondary }}>{label}</span>
+      <span className="money">{value}</span>
+    </Flex>
+  );
+}
+
+function SavedToast({ invoice }: { invoice: Invoice }) {
+  const { token } = useToken();
+  return (
+    <div role="status" style={{
+      position: 'fixed', left: '50%', transform: 'translateX(-50%)', top: 72, zIndex: 20, display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px',
+      background: token.colorBgElevated, border: `1px solid ${token.colorBorderSecondary}`, borderRadius: 10, boxShadow: token.boxShadowSecondary,
+    }}>
+      <CheckCircle2 size={18} color={token.colorSuccess} />
+      <span>Bill <strong>{invoice.invoiceNo}</strong> · {rupees(invoice.total)}
+        {invoice.changeDue > 0 && <> · change <strong>{rupees(invoice.changeDue)}</strong></>}</span>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ pieces
+
+function ScanBox({ onPick, inputRef }: { onPick: (v: VariantLookup) => void; inputRef: RefObject<{ focus: () => void } | null> }) {
+  const { token } = useToken();
+  const { message } = App.useApp();
+  const [text, setText] = useState('');
+  const term = useDebounced(text, 200);
+  const found = useQuery({
+    queryKey: ['variant-search', term],
+    queryFn: () => http.get<VariantLookup[]>(`/catalog/variants?q=${encodeURIComponent(term)}&limit=12`),
+    enabled: term.trim().length >= 2 && !/^\d{8,}$/.test(term.trim()),
+  });
+  const scan = async () => {
+    const code = text.trim();
+    if (!code) return;
+    try {
+      onPick(await http.get<VariantLookup>(`/catalog/variants/lookup?code=${encodeURIComponent(code)}`));
+      setText('');
+    } catch (e) {
+      message.error(errorMessage(e));
+    }
+  };
+  return (
+    <div style={{
+      display: 'flex', alignItems: 'center', gap: 12, height: 58, padding: '0 16px', borderRadius: 12,
+      background: token.colorBgContainer, border: `2px solid ${token.colorPrimary}`,
+    }}>
+      <Barcode size={22} color={token.colorPrimary} />
+      <AutoComplete
+        ref={inputRef as never}
+        autoFocus value={text} onChange={setText} variant="borderless" style={{ flex: 1, fontSize: 16 }}
+        placeholder="Scan barcode or search by name, article, SKU…"
+        options={(found.data ?? []).map((v) => ({
+          value: String(v.variantId),
+          label: (
+            <Flex justify="space-between" gap={12}>
+              <span>{v.productName} — {optionsLabel(v)} <Typography.Text type="secondary">· {v.sku}</Typography.Text></span>
+              <span className="money">{rupees(v.price)}</span>
+            </Flex>
+          ),
+        }))}
+        onSelect={(id: string) => {
+          const v = found.data?.find((x) => String(x.variantId) === id);
+          if (v) { onPick(v); setText(''); }
+        }}
+        onInputKeyDown={(e) => {
+          if (e.key === 'Enter' && (/^\d{8,}$/.test(text.trim()) || !(found.data ?? []).length)) { e.preventDefault(); void scan(); }
+        }} />
+      <KbdHint keys="F2" />
+    </div>
+  );
+}
+
+const COLS = 'minmax(0, 1fr) 132px 100px 110px 72px';
+
+function CartHeader() {
+  const { token } = useToken();
+  return (
+    <div style={{
+      display: 'grid', gridTemplateColumns: COLS, gap: 12, padding: '12px 20px', fontSize: 11, fontWeight: 600,
+      letterSpacing: '0.06em', textTransform: 'uppercase', color: token.colorTextTertiary, borderBottom: `1px solid ${token.colorBorderSecondary}`,
+    }}>
+      <span>Item</span><span>Qty</span><span style={{ textAlign: 'right' }}>Price</span><span style={{ textAlign: 'right' }}>Total</span><span />
+    </div>
+  );
+}
+
+function CartRow({ line, onQty, onDiscount, onRemove }: {
+  line: CartLine; onQty: (q: number) => void; onDiscount: (d: Discount) => void; onRemove: () => void;
+}) {
+  const { token } = useToken();
+  const gross = line.item.price * line.qty;
+  const d = lineDiscount(line);
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: COLS, gap: 12, alignItems: 'center', padding: '12px 20px', borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: 15, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{line.item.productName}</div>
+        <div style={{ fontSize: 13, color: token.colorTextSecondary }}>
+          {optionsLabel(line.item)} · {line.item.sku}
+          {d > 0 && <span style={{ color: token.colorSuccess }}> · −{rupees(d)}{line.discPercent ? ` (${line.discPercent}%)` : ''}</span>}
+        </div>
+      </div>
+      <Flex align="center" gap={6}>
+        <Button aria-label="Less" icon={<Minus size={16} />} disabled={line.qty <= 1} onClick={() => onQty(line.qty - 1)} />
+        <span style={{ width: 28, textAlign: 'center', fontWeight: 600 }}>{line.qty}</span>
+        <Button aria-label="More" icon={<Plus size={16} />} onClick={() => onQty(line.qty + 1)} />
+      </Flex>
+      <span className="money" style={{ textAlign: 'right', color: token.colorTextSecondary }}>{amount(line.item.price, false)}</span>
+      <span className="money" style={{ textAlign: 'right', fontWeight: 600 }}>{amount(gross - d, false)}</span>
+      <Flex gap={2} justify="flex-end">
+        <DiscountButton icon value={{ amount: line.discAmount, percent: line.discPercent }} onChange={onDiscount} max={gross} />
+        <Tooltip title="Remove"><Button type="text" aria-label="Remove" icon={<Trash2 size={16} />} onClick={onRemove} /></Tooltip>
+      </Flex>
+    </div>
+  );
+}
+
+function DiscountButton({ label, icon, value, onChange, max, disabled }: {
+  label?: string; icon?: boolean; value: Discount; onChange: (d: Discount) => void; max: number; disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [by, setBy] = useState<'percent' | 'amount'>(value.amount ? 'amount' : 'percent');
+  const [n, setN] = useState<number | null>(value.amount ?? value.percent ?? null);
+  const active = !!(value.amount || value.percent);
+  const apply = () => {
+    onChange(!n ? {} : by === 'percent' ? { percent: Math.min(n, 100) } : { amount: Math.min(n, max) });
+    setOpen(false);
+  };
+  return (
+    <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) { setBy(value.amount ? 'amount' : 'percent'); setN(value.amount ?? value.percent ?? null); } }}
+      trigger="click" placement="top" content={
+        <Flex vertical gap={10} style={{ width: 240 }}>
+          <Segmented block value={by} onChange={(v) => setBy(v as 'percent' | 'amount')} options={[{ label: '%', value: 'percent' }, { label: 'Rs', value: 'amount' }]} />
+          <InputNumber autoFocus min={0} max={by === 'percent' ? 100 : max} precision={by === 'percent' ? 2 : 0} value={n} onChange={setN}
+            prefix={by === 'amount' ? 'Rs' : undefined} suffix={by === 'percent' ? '%' : undefined} style={{ width: '100%' }} onPressEnter={apply} />
+          <Flex gap={8} justify="flex-end">
+            {active && <Button size="small" icon={<X size={14} />} onClick={() => { onChange({}); setOpen(false); }}>Remove</Button>}
+            <Button size="small" type="primary" onClick={apply}>Apply</Button>
+          </Flex>
+        </Flex>
+      }>
+      {icon ? (
+        <Tooltip title="Discount"><Button type={active ? 'primary' : 'text'} ghost={active} aria-label="Discount" icon={<Percent size={16} />} /></Tooltip>
+      ) : (
+        <Button disabled={disabled} icon={<Percent size={16} />} type={active ? 'primary' : 'default'} ghost={active}>
+          {label}{active ? `: ${value.percent ? `${value.percent}%` : rupees(value.amount!)}` : ''}
+        </Button>
+      )}
+    </Popover>
+  );
+}
+
+function SplitRows({ till, rows, onChange, due }: { till: Till; rows: PayRow[]; onChange: (r: PayRow[]) => void; due: number }) {
+  const set = (i: number, patch: Partial<PayRow>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  return (
+    <Flex vertical gap={8}>
+      {rows.map((r, i) => {
+        const k = till.paymentMethods.find((m) => m.code === r.code)?.kind;
+        return (
+          <Flex key={i} gap={6} align="center">
+            <Select value={r.code} style={{ width: 130 }} onChange={(code) => set(i, { code })}
+              options={till.paymentMethods.map((m) => ({ value: m.code, label: m.name }))} />
+            <InputNumber min={0} max={99_999_999} precision={0} prefix="Rs" value={r.amount} onChange={(v) => set(i, { amount: v })} style={{ flex: 1 }} />
+            {k && k !== 'CASH' && k !== 'CREDIT' && (
+              <Input placeholder="Ref" style={{ width: 80 }} value={r.reference} onChange={(e) => set(i, { reference: e.target.value })} />
+            )}
+            <Button type="text" aria-label="Remove" icon={<X size={14} />} onClick={() => onChange(rows.filter((_, j) => j !== i))} />
+          </Flex>
+        );
+      })}
+      <Button icon={<Plus size={14} />} onClick={() => onChange([...rows, { code: till.paymentMethods[0]?.code ?? 'CASH', amount: due || null }])}>
+        Add payment{due > 0 ? ` (Rs ${amount(due, false)} due)` : ''}
+      </Button>
+    </Flex>
+  );
+}
+
+function CustomerPicker({ value, onChange, canAdd }: { value: Customer | null; onChange: (c: Customer | null) => void; canAdd: boolean }) {
+  const [q, setQ] = useState('');
+  const term = useDebounced(q, 250);
+  const [adding, setAdding] = useState(false);
+  const found = useQuery({
+    queryKey: ['customers', 'till', term],
+    queryFn: () => http.get<Page<Customer>>(`/customers?activeOnly=true&size=10&q=${encodeURIComponent(term)}`),
+    enabled: term.trim().length >= 2,
+  });
+  const options = [
+    ...(value && !found.data?.items.some((c) => c.id === value.id) ? [value] : []),
+    ...(found.data?.items ?? []),
+  ];
+  return (
+    <>
+      <Flex gap={4}>
+        <Select showSearch allowClear filterOption={false} placeholder="Walk-in" style={{ flex: 1, minWidth: 0 }}
+          value={value?.id} onSearch={setQ} onChange={(id) => onChange(options.find((c) => c.id === id) ?? null)}
+          notFoundContent={term.length >= 2 ? (found.isFetching ? <Spin size="small" /> : 'No match') : 'Type a name or phone'}
+          options={options.map((c) => ({ value: c.id, label: c.phone ? `${c.name} · ${c.phone}` : c.name }))} />
+        {canAdd && <Tooltip title="New customer"><Button aria-label="New customer" icon={<UserPlus size={16} />} onClick={() => setAdding(true)} /></Tooltip>}
+      </Flex>
+      <NewCustomer open={adding} onClose={() => setAdding(false)} onSaved={(c) => { setAdding(false); onChange(c); }} />
+    </>
+  );
+}
+
+function NewCustomer({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: (c: Customer) => void }) {
+  const [form] = Form.useForm<{ name: string; phone: string }>();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const v = await form.validateFields();
+    setBusy(true);
+    try {
+      const c = await http.post<Customer>('/customers', { ...v, creditLimit: 0 });
+      form.resetFields();
+      setError(null);
+      onSaved(c);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal open={open} title="New customer" okText="Save" onOk={() => void save()} confirmLoading={busy} onCancel={onClose} destroyOnHidden width={420}>
+      {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 12 }} />}
+      <Form form={form} layout="vertical" requiredMark={false}>
+        <Form.Item name="phone" label="Mobile number" rules={[{ required: true, message: 'Enter the mobile number' }]}>
+          <Input autoFocus placeholder="0300 1234567" inputMode="tel" />
+        </Form.Item>
+        <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Enter the name' }]}>
+          <Input maxLength={120} />
+        </Form.Item>
+      </Form>
+    </Modal>
+  );
+}

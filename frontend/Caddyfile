@@ -1,0 +1,26 @@
+{
+	# Local certificate for the shop LAN. Install Caddy's root certificate on
+	# each till once (README) so the browser trusts it.
+	local_certs
+}
+
+{$POS_SITE_ADDRESS:localhost} {
+	encode gzip
+
+	handle_path /api/* {
+		reverse_proxy backend:8080
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+		-Server
+	}
+}

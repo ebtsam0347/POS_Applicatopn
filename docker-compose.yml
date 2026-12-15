@@ -1,0 +1,60 @@
+# Whole system on one machine (the shop PC now; a cloud server when a second
+# branch opens). Start:  docker compose up -d --build
+name: pos
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: pos
+      POSTGRES_USER: pos
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      TZ: Asia/Karachi
+      PGTZ: Asia/Karachi
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pos -d pos"]
+      interval: 10s
+      retries: 10
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_NAME: pos
+      DB_USER: pos
+      DB_PASSWORD: ${DB_PASSWORD}
+      TZ: Asia/Karachi
+      POS_BOOTSTRAP_ADMIN_PASSWORD: ${POS_BOOTSTRAP_ADMIN_PASSWORD:-}
+      POS_JWT_PRIVATE_KEY_LOCATION: file:/run/keys/jwt-private.pem
+      POS_JWT_PUBLIC_KEY_LOCATION: file:/run/keys/jwt-public.pem
+      POS_COOKIE_SECURE: "true"
+      POS_SHOPIFY_SHOP_DOMAIN: ${POS_SHOPIFY_SHOP_DOMAIN:-}
+      POS_SHOPIFY_ACCESS_TOKEN: ${POS_SHOPIFY_ACCESS_TOKEN:-}
+    volumes:
+      - ./deploy/keys:/run/keys:ro
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      POS_SITE_ADDRESS: ${POS_SITE_ADDRESS:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

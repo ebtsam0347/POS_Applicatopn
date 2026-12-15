@@ -1,0 +1,4 @@
+.env
+deploy/keys/
+backups/
+logs/

@@ -1,0 +1,168 @@
+package com.pos.sales.service;
+
+import com.pos.accounting.repository.PaymentMethodRepository;
+import com.pos.common.error.ApiException;
+import com.pos.common.security.CurrentUser;
+import com.pos.common.security.CurrentUserHolder;
+import com.pos.common.web.PageResponse;
+import com.pos.core.repository.BranchRepository;
+import com.pos.core.service.SettingsService;
+import com.pos.party.repository.SalesmanRepository;
+import com.pos.sales.dto.response.InvoiceDto;
+import com.pos.sales.dto.response.InvoiceSummaryDto;
+import com.pos.sales.dto.response.ShiftDto;
+import com.pos.sales.dto.response.TillDto;
+import com.pos.sales.repository.ShiftRepository;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Read side of the till: what the till screen loads, bills for receipts and the bills list. */
+@Service
+@RequiredArgsConstructor
+public class SalesQueryService {
+
+    private final NamedParameterJdbcTemplate jdbc;
+    private final ShiftRepository shifts;
+    private final PaymentMethodRepository methods;
+    private final SalesmanRepository salesmen;
+    private final BranchRepository branches;
+    private final SettingsService settings;
+
+    @Transactional(readOnly = true)
+    public TillDto till() {
+        CurrentUser u = CurrentUserHolder.require();
+        ShiftDto shift = shifts.findOpen(u.id(), u.branchId()).map(ShiftDto::of).orElse(null);
+        List<TillDto.Method> pm = methods.findAllByOrderBySortOrderAsc().stream()
+                .filter(m -> m.isActive() && !"STORE_CREDIT".equals(m.getKind()))
+                .map(m -> new TillDto.Method(m.getCode(), m.getName(), m.getKind())).toList();
+        List<TillDto.SalesmanRef> sm = salesmen.findAllByOrderByNameAsc().stream()
+                .filter(s -> s.isActive() && (s.getBranchId() == null || s.getBranchId() == u.branchId()))
+                .map(s -> new TillDto.SalesmanRef(s.getId(), s.getName())).toList();
+        return new TillDto(shift, branchName(u.branchId()), pm, sm,
+                BigDecimal.valueOf(settings.getInt("sales.cashier-max-discount-percent", 10)),
+                settings.getInt("sales.round-to", 1), u.hasPermission(CheckoutService.DISCOUNT_PERMISSION), shop(),
+                cashAccounts());
+    }
+
+    @Transactional(readOnly = true)
+    public InvoiceDto invoice(long id) {
+        MapSqlParameterSource p = new MapSqlParameterSource("id", id);
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                select i.*, c.name as customer_name, c.phone as customer_phone, s.name as salesman_name
+                from sales.invoices i
+                left join party.customers c on c.id = i.customer_id
+                left join party.salesmen s on s.id = i.salesman_id
+                where i.id = :id""", p);
+        if (rows.isEmpty()) throw ApiException.notFound("INVOICE_NOT_FOUND", "Bill not found.");
+        Map<String, Object> r = rows.getFirst();
+        checkBranch(((Number) r.get("branch_id")).longValue());
+        List<InvoiceDto.Line> lines = jdbc.query("""
+                select l.line_no, l.variant_id, v.sku, v.barcode, p.name, v.colour, v.size, l.qty, l.unit_price,
+                       l.discount, l.line_total
+                from sales.invoice_lines l
+                join catalog.variants v on v.id = l.variant_id
+                join catalog.products p on p.id = v.product_id
+                where l.invoice_id = :id order by l.line_no""", p, (rs, i) -> {
+            String options = String.join(" / ", java.util.stream.Stream.of(rs.getString(6), rs.getString(7))
+                    .filter(x -> x != null && !x.isBlank()).toList());
+            return new InvoiceDto.Line(rs.getInt(1), rs.getLong(2), rs.getString(3), rs.getString(4),
+                    options.isEmpty() ? rs.getString(5) : rs.getString(5) + " — " + options, rs.getInt(8),
+                    rs.getBigDecimal(9), rs.getBigDecimal(10), rs.getBigDecimal(11));
+        });
+        List<InvoiceDto.Payment> pays = jdbc.query("""
+                select ip.method_code, m.name, ip.kind, ip.amount, ip.reference
+                from sales.invoice_payments ip join accounting.payment_methods m on m.id = ip.payment_method_id
+                where ip.invoice_id = :id order by ip.line_no""", p,
+                (rs, i) -> new InvoiceDto.Payment(rs.getString(1), rs.getString(2), rs.getString(3), rs.getBigDecimal(4),
+                        rs.getString(5)));
+        long branchId = ((Number) r.get("branch_id")).longValue();
+        return new InvoiceDto(id, (String) r.get("invoice_no"), branchId, branchName(branchId),
+                ((Number) r.get("shift_id")).longValue(), ((java.sql.Date) r.get("invoice_date")).toLocalDate(),
+                ((java.sql.Timestamp) r.get("sold_at")).toLocalDateTime(), (String) r.get("cashier"),
+                longOrNull(r.get("customer_id")), (String) r.get("customer_name"), (String) r.get("customer_phone"),
+                longOrNull(r.get("salesman_id")), (String) r.get("salesman_name"), (String) r.get("status"),
+                (BigDecimal) r.get("gross"), (BigDecimal) r.get("discount"), (BigDecimal) r.get("round_off"),
+                (BigDecimal) r.get("total"), (BigDecimal) r.get("tendered"), (BigDecimal) r.get("change_due"),
+                (String) r.get("discount_approved_by"), (String) r.get("notes"), longOrNull(r.get("journal_entry_id")),
+                lines, pays, shop());
+    }
+
+    /** Bills of the caller's branch, newest first. q matches the bill number or the customer's name/phone. */
+    @Transactional(readOnly = true)
+    public PageResponse<InvoiceSummaryDto> search(LocalDate from, LocalDate to, String q, Long shiftId, int page, int size) {
+        CurrentUser u = CurrentUserHolder.require();
+        int lim = Math.min(Math.max(size, 1), 200);
+        MapSqlParameterSource p = new MapSqlParameterSource("b", u.branchId())
+                .addValue("from", from).addValue("to", to).addValue("q", q == null ? "" : q.trim())
+                .addValue("shift", shiftId == null ? 0L : shiftId)
+                .addValue("limit", lim).addValue("offset", Math.max(page, 0) * lim);
+        String where = """
+                from sales.invoices i left join party.customers c on c.id = i.customer_id
+                where i.branch_id = :b and i.invoice_date between :from and :to
+                  and (:shift = 0 or i.shift_id = :shift)
+                  and (:q = '' or upper(i.invoice_no) like upper('%' || :q || '%')
+                       or lower(c.name) like lower('%' || :q || '%') or c.phone like '%' || :q || '%')
+                """;
+        long total = Objects.requireNonNull(jdbc.queryForObject("select count(*) " + where, p, Long.class));
+        List<InvoiceSummaryDto> rows = jdbc.query("""
+                select i.id, i.invoice_no, i.sold_at, i.cashier, c.name, i.total, i.status,
+                       (select coalesce(sum(l.qty), 0) from sales.invoice_lines l where l.invoice_id = i.id) as pieces,
+                       (select string_agg(m.name, ', ' order by ip.line_no) from sales.invoice_payments ip
+                          join accounting.payment_methods m on m.id = ip.payment_method_id where ip.invoice_id = i.id) as paid_by
+                """ + where + " order by i.sold_at desc, i.id desc limit :limit offset :offset", p,
+                (rs, i) -> new InvoiceSummaryDto(rs.getLong(1), rs.getString(2), rs.getTimestamp(3).toLocalDateTime(),
+                        rs.getString(4), rs.getString(5), rs.getInt(8), rs.getBigDecimal(6), rs.getString(7),
+                        rs.getString(9)));
+        return new PageResponse<>(rows, Math.max(page, 0), lim, total);
+    }
+
+    private List<TillDto.AccountRef> cashAccounts() {
+        return jdbc.query("""
+                select id, code, name, type from accounting.accounts
+                where is_postable and active and coalesce(system_key, '') <> 'CASH'
+                  and (type = 'EXPENSE' or system_key in ('BANK', 'JAZZCASH', 'EASYPAISA', 'OWNER_DRAWINGS', 'OWNER_CAPITAL'))
+                order by code""", new MapSqlParameterSource(),
+                (rs, i) -> new TillDto.AccountRef(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4)));
+    }
+
+    /** What a customer owes on account: Accounts receivable lines tagged with the customer. */
+    @Transactional(readOnly = true)
+    public BigDecimal customerBalance(long customerId) {
+        BigDecimal b = jdbc.queryForObject("""
+                select coalesce(sum(l.debit) - sum(l.credit), 0) from accounting.journal_lines l
+                join accounting.accounts a on a.id = l.account_id and a.system_key = 'ACCOUNTS_RECEIVABLE'
+                where l.party_type = 'CUSTOMER' and l.party_id = :c""", new MapSqlParameterSource("c", customerId),
+                BigDecimal.class);
+        return b == null ? BigDecimal.ZERO : b;
+    }
+
+    InvoiceDto.Shop shop() {
+        Map<String, String> s = settings.all();
+        return new InvoiceDto.Shop(s.getOrDefault("shop.name", "Shop"), s.getOrDefault("shop.phone", ""),
+                s.getOrDefault("shop.address", ""), s.getOrDefault("receipt.footer", ""));
+    }
+
+    private String branchName(long branchId) {
+        return branches.findById(branchId).map(b -> b.getName()).orElse("");
+    }
+
+    /** Bills of other branches only for users who work across branches. */
+    private void checkBranch(long branchId) {
+        CurrentUser u = CurrentUserHolder.require();
+        if (branchId != u.branchId() && !u.hasPermission("branches.all")) {
+            throw ApiException.notFound("INVOICE_NOT_FOUND", "Bill not found.");
+        }
+    }
+
+    private static Long longOrNull(Object o) {
+        return o == null ? null : ((Number) o).longValue();
+    }
+}

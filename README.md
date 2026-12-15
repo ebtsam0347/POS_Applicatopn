@@ -1,0 +1,160 @@
+# Urban Grid POS
+
+Point of sale with double-entry accounts for Urban Grid. One Spring Boot app
+(Java 25) + PostgreSQL 17 + a React app, served by Caddy over HTTPS.
+
+Plan: *POS + Double-Entry Accounts — plan* (Claude doc). Design: *POS design directions* canvas.
+
+**Done so far**
+- Phase 1: sign-in, roles and permissions, users, branches, shop settings, activity log,
+  idle screen lock, manager approval at the till.
+- Phase 2: products with size/colour variants, automatic EAN-13 barcodes and SKUs, price
+  history, barcode label printing (50 × 30 mm), Excel import, Shopify product import,
+  categories, customers, suppliers, salesmen.
+- Phase 3: double-entry accounting core — chart of accounts (56 accounts for a garments
+  shop), journal where debits must equal credits (checked by the app and again by the
+  database), manual vouchers, reversals, monthly closing, payment methods mapped to
+  accounts, ledger with running balance, trial balance, CSV export.
+- Phase 4: inventory per branch — purchases (GRN) at weighted average cost, stock that can't
+  go below zero (rows locked so two tills can't sell the last piece twice), opening stock,
+  damage and corrections, stock counts by scanning with manager approval, returns to
+  suppliers, supplier payments, what we owe each supplier with statements. Every one posts
+  to the accounts automatically.
+
+## What you need
+
+| For | Install |
+| --- | --- |
+| Running the shop (simplest) | Docker Desktop |
+| Developing | JDK 25, Maven 3.9+, Node 22, Docker Desktop (for PostgreSQL and the tests) |
+
+## First start on the shop PC
+
+```powershell
+copy .env.example .env          # then edit .env: DB_PASSWORD and POS_BOOTSTRAP_ADMIN_PASSWORD
+.\scripts\generate-keys.ps1      # once: the key that signs sign-ins
+docker compose up -d --build
+```
+
+Open `https://localhost` (or the `POS_SITE_ADDRESS` from `.env` on the other tills).
+Sign in as **admin** with `POS_BOOTSTRAP_ADMIN_PASSWORD`; you'll be asked to choose
+your own password. If you left it empty, the temporary password is printed once in
+`docker compose logs backend`.
+
+**Trust the HTTPS certificate on each till (once):** Caddy makes its own certificate
+for the shop network. Copy it out and install it as a trusted root:
+
+```powershell
+docker compose cp web:/data/caddy/pki/authorities/local/root.crt .\caddy-root.crt
+# Double-click caddy-root.crt → Install Certificate → Local Machine → "Trusted Root Certification Authorities"
+```
+
+## Developing
+
+```powershell
+docker compose up -d postgres                     # database only (needs DB_PASSWORD in .env)
+cd backend
+$env:DB_PASSWORD="<same as .env>"; $env:POS_COOKIE_SECURE="false"; $env:POS_BOOTSTRAP_ADMIN_PASSWORD="FirstStart2026"
+mvn spring-boot:run                               # http://localhost:8080, API docs at /swagger-ui.html
+cd ..\frontend
+npm install
+npm run dev                                       # http://localhost:5173 (calls /api → :8080)
+```
+
+Tests (Docker must be running; they start their own PostgreSQL):
+
+```powershell
+cd backend; mvn test
+cd ..\frontend; npm run typecheck; npm run lint; npm run build
+```
+
+## Products
+
+- **Add product**: article code, name, price, sizes and colours. One barcode is made per
+  size/colour (EAN-13 starting 20, the in-store range). Supplier barcodes can be typed in instead.
+- **Barcode labels**: search items, set copies, Print. In the print window pick the label
+  printer, paper 50 × 30 mm, margins none.
+- **Import**: download the Excel template, fill one row per size/colour, *Check file*, then
+  *Import now*. Running the same file again updates instead of doubling.
+- **Shopify**: Shopify admin › Settings › Apps › Develop apps › create an app with the
+  `read_products` scope, copy the Admin API token into `.env` (`POS_SHOPIFY_SHOP_DOMAIN`,
+  `POS_SHOPIFY_ACCESS_TOKEN`), restart, then Import products › From Shopify › Check › Import now.
+
+## Stock
+
+- **First time**: Stock › Adjustments › New adjustment › kind *Opening stock*: scan each item,
+  enter quantity and cost per piece. This posts Inventory against Opening balance equity.
+- **Receive goods**: Stock › Purchases › Receive goods. Adds stock, updates the average cost, and
+  records what you owe the supplier (due date from the supplier's payment terms).
+- **Damaged or missing pieces**: Adjustments › New adjustment with a negative quantity.
+- **Stock count**: Stock counts › Start a count, scan every piece (each scan adds one, or type
+  the number), then a manager approves; only counted items are adjusted.
+- **Pay a supplier**: Supplier payments › Pay, or open the supplier in *What we owe*.
+- The Inventory account always equals the stock valued at average cost (a test checks this).
+
+## Accounts
+
+- **Journal › New voucher** for anything not posted automatically: rent, salaries, owner's
+  drawings, opening capital. Each line is a debit or a credit; Post is enabled only when they match.
+- **Mistakes are reversed, never edited.** Open the entry › Reverse › give a reason. The
+  original stays, marked reversed, and a mirror entry is posted today.
+- **Months**: close a month after checking it; nothing can be posted into a closed month.
+  Only an admin can reopen one.
+- **Payment methods**: choose which account cash, card, JazzCash, Easypaisa and bank
+  transfers go to. The till (phase 5) uses this.
+- Fiscal year starts in July (setting `accounting.fiscal-year-start-month`).
+
+## Backups
+
+`scripts\backup.ps1` dumps the database to `backups\`, keeps 30 days, and can copy to
+a USB drive (`-UsbFolder E:\POS-Backups`) and to the cloud (set `BACKUP_RCLONE_REMOTE`
+in `.env`; use an rclone *crypt* remote so the copy is encrypted).
+
+Schedule it nightly at 2 AM (PowerShell as Administrator):
+
+```powershell
+$a = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -File `"$PWD\scripts\backup.ps1`" -UsbFolder E:\POS-Backups"
+Register-ScheduledTask -TaskName "POS nightly backup" -Action $a -Trigger (New-ScheduledTaskTrigger -Daily -At 2am) -RunLevel Highest
+```
+
+Restore (replaces all data): `.\scripts\restore.ps1 -File .\backups\pos_YYYY-MM-DD_HHMM.dump`.
+Also back up `deploy\keys\` and `.env`. Test a restore once a month.
+
+## Roles
+
+| Role | Can do |
+| --- | --- |
+| Admin | Everything |
+| Manager | Sales, returns, voids, big discounts, stock, reports, see users |
+| Cashier | Own shift, sell, take payment, customers |
+| Stock keeper | Products, suppliers, purchases, stock |
+| Accountant | Accounts, payments, receipts, financial reports |
+
+Admins can make new roles from any permissions (Administration › Roles & permissions).
+
+## Rules the code keeps
+
+- Every API call needs a permission (`@RequirePermission`); every screen hides what the user can't do.
+- Nobody changes their own roles; the last active admin can't be disabled.
+- 5 wrong passwords lock an account for 15 minutes; 20 tries per device per 5 minutes.
+- Sign-in tokens last 15 minutes; the refresh token is an httpOnly cookie that rotates
+  every time. A copied refresh token signs that user out everywhere.
+- Changing a user's roles, branches, password or status signs them out.
+- Everything important goes to the activity log, which can't be edited.
+
+## Quick start for development (Windows)
+
+Double-click `dev-start.bat`. It picks a JDK 25/26 (Maven uses `JAVA_HOME`, not the `java` on PATH),
+builds backend and frontend, starts a dev database in Docker (port 55432), the backend (port 18090)
+and Vite on http://localhost:5173. Progress is in `logs\status.txt`. First sign-in: `admin` / `FirstStart2026`
+(you must choose a new password). Docker Desktop must be running.
+
+## Till (phase 5a)
+
+Open **Sales → Till** (or `/pos`). Start a shift with the cash in the drawer, then scan items (F2),
+take payment (F8; cash, card, wallets, bank transfer, on account, or split) and the 80 mm receipt prints.
+Discounts above the cashier limit (Shop settings) need a manager to approve at the till.
+**Shift & cash** shows the X report, records cash in/out (petty expenses, bank deposits) and closes the
+shift with a cash count; any shortage or excess is posted to Cash short / Cash over.
+Every bill posts: Dr cash/card/wallet/receivable, Dr discounts, Cr sales; Dr cost of goods sold, Cr inventory.
+Run all backend tests with `dev-test.bat` (Docker Desktop must be running).

@@ -1,0 +1,45 @@
+/* POS-only global rules. Theme tokens live in themes.css, base rules in globals.css. */
+.money { font-variant-numeric: tabular-nums; }
+
+/* ---- barcode labels (50 × 30 mm) ---- */
+.label {
+  width: 50mm; height: 30mm; box-sizing: border-box; padding: 1.5mm 2mm;
+  background: #fff; border: 1px dashed #D0D5DD; display: flex; flex-direction: column;
+  font-family: Inter, sans-serif; color: #000; overflow: hidden;
+}
+.label-name { font-size: 8pt; font-weight: 600; line-height: 1.15; max-height: 2.3em; overflow: hidden; }
+.label-row { display: flex; justify-content: space-between; font-size: 8pt; margin-top: 0.5mm; }
+.label-code { flex: 1; display: flex; align-items: flex-end; justify-content: center; min-height: 0; }
+.label-code svg { width: 100%; height: 100%; }
+.label-sheet { display: none; }
+
+@media print {
+  @page label { size: 50mm 30mm; margin: 0; }
+  @page receipt { size: 80mm auto; margin: 0; }
+  body { background: #fff; }
+  body * { visibility: hidden; }
+  /* Labels page (default) */
+  body:not([data-print='receipt']) .label-sheet,
+  body:not([data-print='receipt']) .label-sheet * { visibility: visible; }
+  .label-sheet { display: block; position: absolute; left: 0; top: 0; }
+  .label-sheet .label { border: 0; page: label; page-break-after: always; break-after: page; }
+  /* Till receipt */
+  body[data-print='receipt'] .receipt-sheet,
+  body[data-print='receipt'] .receipt-sheet * { visibility: visible; }
+  body[data-print='receipt'] .receipt-sheet { display: block; position: absolute; left: 0; top: 0; page: receipt; }
+  .no-print { display: none; }
+}
+
+/* ---- till receipt (80 mm thermal paper), black on white whatever the theme ---- */
+.receipt-sheet { display: none; }
+.receipt {
+  width: 72mm; padding: 3mm 4mm; box-sizing: content-box; background: #fff; color: #000;
+  font-family: 'Courier New', ui-monospace, monospace; font-size: 9pt; line-height: 1.35;
+}
+.receipt h1 { font-family: Inter, sans-serif; font-size: 13pt; margin: 0; text-align: center; }
+.receipt .c { text-align: center; }
+.receipt .row { display: flex; justify-content: space-between; gap: 2mm; }
+.receipt .muted { color: #333; }
+.receipt hr { border: 0; border-top: 1px dashed #000; margin: 2mm 0; }
+.receipt .big { font-size: 12pt; font-weight: 700; }
+.receipt svg { width: 60mm; height: 12mm; display: block; margin: 2mm auto 0; }
