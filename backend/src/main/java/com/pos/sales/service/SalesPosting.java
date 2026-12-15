@@ -5,7 +5,9 @@ import com.pos.accounting.service.AccountService;
 import com.pos.accounting.service.JournalService;
 import com.pos.accounting.service.JournalService.PostLine;
 import com.pos.sales.entity.Invoice;
+import com.pos.sales.entity.CustomerReceipt;
 import com.pos.sales.entity.InvoicePayment;
+import com.pos.sales.entity.SaleReturn;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -58,6 +60,44 @@ public class SalesPosting {
         String who = customerName == null ? "" : " to " + customerName;
         return journal.post(new JournalService.PostRequest(inv.getInvoiceDate(), inv.getBranchId(), "SALE", inv.getId(),
                 inv.getInvoiceNo(), "Sale " + inv.getInvoiceNo() + who, lines));
+    }
+
+    /**
+     * A return:
+     * <pre>
+     *   Dr Sales returns                gross (pieces × price)
+     *      Cr Discounts allowed         the discount those pieces had
+     *      Cr Cash / Customer credit notes / Accounts receivable (customer)   refund
+     *   Dr/Cr Rounding difference       round-off of a cash refund
+     *   Dr Inventory / Cr Cost of goods sold      the pieces back at the cost they left at
+     * </pre>
+     */
+    JournalEntry saleReturn(SaleReturn r, long refundAccount, Long customerIdForAccount, BigDecimal stockValue) {
+        List<PostLine> lines = new ArrayList<>();
+        lines.add(PostLine.debit(account("SALES_RETURNS"), r.getGross()));
+        if (r.getDiscount().signum() > 0) lines.add(PostLine.credit(account("DISCOUNT_ALLOWED"), r.getDiscount()));
+        if (r.getTotal().signum() > 0) {
+            lines.add(new PostLine(refundAccount, BigDecimal.ZERO, r.getTotal(), customerIdForAccount == null ? null : "CUSTOMER",
+                    customerIdForAccount, r.getRefundMethod()));
+        }
+        if (r.getRoundOff().signum() > 0) lines.add(PostLine.debit(account("ROUND_OFF"), r.getRoundOff()));
+        if (r.getRoundOff().signum() < 0) lines.add(PostLine.credit(account("ROUND_OFF"), r.getRoundOff().negate()));
+        if (stockValue.signum() > 0) {
+            lines.add(PostLine.debit(account("INVENTORY"), stockValue));
+            lines.add(PostLine.credit(account("COGS"), stockValue));
+        }
+        return journal.post(new JournalService.PostRequest(r.getReturnDate(), r.getBranchId(), "SALE_RETURN", r.getId(),
+                r.getReturnNo(), "Return " + r.getReturnNo() + ": " + r.getReason(), lines));
+    }
+
+    /** Customer pays towards their account: Dr the cash/bank/wallet account, Cr Accounts receivable (customer). */
+    JournalEntry customerReceipt(CustomerReceipt c, String customerName) {
+        return journal.post(new JournalService.PostRequest(c.getReceivedAt().toLocalDate(), c.getBranchId(),
+                "CUSTOMER_RECEIPT", c.getId(), c.getReference() == null ? c.getReceiptNo() : c.getReceiptNo() + " / " + c.getReference(),
+                "Payment " + c.getReceiptNo() + " from " + customerName, List.of(
+                PostLine.debit(c.getAccountId(), c.getAmount()),
+                new PostLine(account("ACCOUNTS_RECEIVABLE"), BigDecimal.ZERO, c.getAmount(), "CUSTOMER", c.getCustomerId(),
+                        null))));
     }
 
     /** Drawer cash in/out: IN = Dr Cash / Cr other account; OUT = Dr other account / Cr Cash. */

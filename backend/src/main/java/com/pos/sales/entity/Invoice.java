@@ -86,4 +86,19 @@ public class Invoice extends AuditableEntity {
 
     @Column(name = "journal_entry_id")
     private Long journalEntryId;
+
+    @Column(name = "voided_at")
+    private LocalDateTime voidedAt;
+
+    @Column(name = "voided_by", length = 60)
+    private String voidedBy;
+
+    @Column(name = "void_approved_by", length = 60)
+    private String voidApprovedBy;
+
+    @Column(name = "void_reason", length = 300)
+    private String voidReason;
+
+    @Column(name = "void_entry_id")
+    private Long voidEntryId;
 }

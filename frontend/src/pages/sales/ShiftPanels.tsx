@@ -76,6 +76,9 @@ export function SummaryBody({ s }: { s: ShiftSummary }) {
         { label: 'Sales before discount', children: rupees(s.gross) },
         { label: 'Discounts', children: rupees(s.discount) },
         { label: 'Total sales', children: <strong>{rupees(s.total)}</strong> },
+        ...(s.voided ? [{ label: 'Voided bills', children: s.voided }] : []),
+        ...(s.returns ? [{ label: `Returns (${s.returns})`, children: `−${rupees(s.returnsTotal)}` }] : []),
+        ...(s.receivedOnAccount ? [{ label: 'Paid on account by customers', children: rupees(s.receivedOnAccount) }] : []),
       ]} />
       <div>
         <Typography.Text strong>Received by</Typography.Text>
@@ -86,6 +89,8 @@ export function SummaryBody({ s }: { s: ShiftSummary }) {
       <Descriptions size="small" column={1} bordered title="Cash drawer" items={[
         { label: 'Opening float', children: rupees(s.shift.openingCash) },
         { label: 'Cash sales', children: rupees(s.cashSales) },
+        ...(s.cashReceived ? [{ label: 'Cash from customer accounts', children: rupees(s.cashReceived) }] : []),
+        ...(s.cashRefunds ? [{ label: 'Cash refunds', children: `−${rupees(s.cashRefunds)}` }] : []),
         { label: 'Cash in', children: rupees(s.cashIn) },
         { label: 'Cash out', children: `−${rupees(s.cashOut)}` },
         { label: 'Should be in drawer', children: <strong>{rupees(s.expectedCash)}</strong> },

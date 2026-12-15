@@ -191,10 +191,25 @@ public class ShiftService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal out = moves.stream().filter(m -> "OUT".equals(m.direction())).map(CashMovementDto::amount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal expected = Money.of(s.getOpeningCash().add(cashSales).add(in).subtract(out));
+        Map<String, Object> other = jdbc.queryForMap("""
+                select (select count(*) from sales.invoices where shift_id = :s and status = 'VOIDED') as voided,
+                       (select count(*) from sales.returns where shift_id = :s) as returns,
+                       (select coalesce(sum(total), 0) from sales.returns where shift_id = :s) as returns_total,
+                       (select coalesce(sum(total), 0) from sales.returns where shift_id = :s and refund_method = 'CASH')
+                           as cash_refunds,
+                       (select coalesce(sum(amount), 0) from sales.customer_receipts where shift_id = :s and kind = 'CASH')
+                           as cash_received,
+                       (select coalesce(sum(amount), 0) from sales.customer_receipts where shift_id = :s) as received
+                """, p);
+        BigDecimal cashRefunds = (BigDecimal) other.get("cash_refunds");
+        BigDecimal cashReceived = (BigDecimal) other.get("cash_received");
+        BigDecimal expected = Money.of(s.getOpeningCash().add(cashSales).add(cashReceived).add(in).subtract(out)
+                .subtract(cashRefunds));
         return new ShiftSummaryDto(ShiftDto.of(s), ((Number) t.get("bills")).intValue(), (BigDecimal) t.get("gross"),
                 (BigDecimal) t.get("discount"), (BigDecimal) t.get("total"), byMethod, Money.of(cashSales), Money.of(in),
-                Money.of(out), expected, moves);
+                Money.of(out), expected, moves, ((Number) other.get("voided")).intValue(),
+                ((Number) other.get("returns")).intValue(), (BigDecimal) other.get("returns_total"), Money.of(cashRefunds),
+                Money.of(cashReceived), (BigDecimal) other.get("received"));
     }
 
     private void checkAccess(Shift s) {

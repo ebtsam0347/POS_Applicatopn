@@ -22,6 +22,7 @@ import type { Page } from '@/pages/admin/api';
 import { OpenShiftCard, ShiftDrawer, SummaryBody } from './ShiftPanels';
 import { ManagerApproval } from './ManagerApproval';
 import { Receipt, printReceipt } from './Receipt';
+import { HoldButtons, TakePaymentButton, TillReturnButton, loadHeld, saveHeld, type HeldBill } from './TillExtras';
 import { round2, roundTo, salesApi, type Customer, type Invoice, type ShiftSummary, type Till } from './api';
 
 const { useToken } = antdTheme;
@@ -29,6 +30,7 @@ const { useToken } = antdTheme;
 type CartLine = { key: string; item: VariantLookup; qty: number; discPercent?: number; discAmount?: number };
 type Discount = { percent?: number; amount?: number };
 type PayRow = { code: string; amount: number | null; reference?: string };
+type HeldCart = { lines: CartLine[]; billDisc: Discount; customer: Customer | null; salesmanId?: number };
 
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
@@ -80,6 +82,7 @@ function TillBody({ till, userName, role, refresh }: { till: Till; userName: str
 
 function TillHeader({ till, userName, role, onShift }: { till: Till; userName: string; role: string; onShift: () => void }) {
   const { token } = useToken();
+  const canReceive = useCan('sales.receipts.write');
   return (
     <header style={{
       display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: '10px 20px', minHeight: 60,
@@ -101,6 +104,8 @@ function TillHeader({ till, userName, role, onShift }: { till: Till; userName: s
       )}
       <div style={{ flex: 1 }} />
       <Link to="/sales/invoices"><Button icon={<ReceiptText size={16} />}>Bills</Button></Link>
+      {till.shift && <TillReturnButton />}
+      {till.shift && canReceive && <TakePaymentButton till={till} />}
       {till.shift && <Button onClick={onShift}>Shift &amp; cash</Button>}
       <Flex align="center" gap={8}>
         <Avatar size={32} style={{ background: token.colorPrimaryBg, color: token.colorPrimary, fontWeight: 600 }}>{initialsFrom(userName || '?')}</Avatar>
@@ -135,6 +140,10 @@ function Register({ till }: { till: Till }) {
   const [done, setDone] = useState<Invoice | null>(null);
   const [error, setError] = useState<string | null>(null);
   const scanRef = useRef<{ focus: () => void } | null>(null);
+  const { user } = useAuth();
+  const userId = user?.id ?? 0;
+  const [held, setHeld] = useState<HeldBill<HeldCart>[]>(() => loadHeld<HeldCart>(userId));
+  const [note, setNote] = useState<{ no: string; balance: number } | null>(null);
 
   // ---- totals (same rules as the server)
   const gross = round2(lines.reduce((s, l) => s + l.item.price * l.qty, 0));
@@ -219,11 +228,47 @@ function Register({ till }: { till: Till }) {
     }
   }, [payProblem, busy, overLimit, till, discountPct, idemKey, customer, salesmanId, lines, billDisc, payments, reset, qc]);
 
-  // ---- keyboard: F2 scan, F8 pay, Esc clear
+  const hold = useCallback(() => {
+    if (!lines.length) return;
+    const label = `${customer?.name ?? 'Walk-in'} · ${lines.length} item${lines.length === 1 ? '' : 's'} · ${dayjs().format('h:mm A')}`;
+    const next = [...held, { id: newKey(), heldAt: new Date().toISOString(), label, total, cart: { lines, billDisc, customer, salesmanId } }];
+    setHeld(next);
+    saveHeld(userId, next);
+    message.info('Bill held. Recall it from "Held".');
+    reset();
+  }, [lines, customer, held, total, billDisc, salesmanId, userId, message, reset]);
+
+  const recall = (h: HeldBill<HeldCart>) => {
+    if (lines.length) {
+      message.warning('Hold or clear the bill on screen first.');
+      return;
+    }
+    setLines(h.cart.lines);
+    setBillDisc(h.cart.billDisc);
+    setCustomer(h.cart.customer);
+    setSalesmanId(h.cart.salesmanId);
+    const next = held.filter((x) => x.id !== h.id);
+    setHeld(next);
+    saveHeld(userId, next);
+  };
+
+  const checkNote = async () => {
+    try {
+      const n = await salesApi.creditNote(reference);
+      setNote({ no: n.noteNo, balance: n.balance });
+      if (n.balance <= 0) message.warning(`Credit note ${n.noteNo} is already used up.`);
+    } catch (e) {
+      setNote(null);
+      message.error(errorMessage(e));
+    }
+  };
+
+  // ---- keyboard: F2 scan, F4 hold, F8 pay, Esc clear
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'F2') { e.preventDefault(); scanRef.current?.focus(); }
       if (e.key === 'F8') { e.preventDefault(); void pay(); }
+      if (e.key === 'F4') { e.preventDefault(); hold(); }
       if (e.key === 'Escape' && lines.length && !document.querySelector('.ant-modal-wrap, .ant-drawer-open')) {
         e.preventDefault();
         reset();
@@ -231,7 +276,7 @@ function Register({ till }: { till: Till }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [pay, reset, lines.length]);
+  }, [pay, reset, hold, lines.length]);
 
   const card = { background: token.colorBgContainer, border: `1px solid ${token.colorBorderSecondary}`, borderRadius: 12 } as const;
 
@@ -254,6 +299,7 @@ function Register({ till }: { till: Till }) {
             ))}
           </div>
           <Flex wrap gap={10} style={{ padding: '12px 20px', borderTop: `1px solid ${token.colorBorderSecondary}`, background: token.colorFillQuaternary }}>
+            <HoldButtons held={held} canHold={lines.length > 0} onHold={hold} onRecall={recall} />
             <DiscountButton label="Bill discount" value={billDisc} onChange={setBillDisc} max={afterLines} disabled={!lines.length} />
             {done && (
               <Button icon={<Printer size={16} />} onClick={() => printReceipt()}>Reprint {done.invoiceNo}</Button>
@@ -303,8 +349,8 @@ function Register({ till }: { till: Till }) {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
                 {till.paymentMethods.map((m) => (
                   <Button key={m.code} size="large" type={method === m.code ? 'primary' : 'default'} ghost={method === m.code}
-                    style={{ height: 46, fontWeight: 600 }} onClick={() => { setMethod(m.code); setReceived(null); setReference(''); }}>
-                    {m.name}
+                    style={{ height: 46, fontWeight: 600 }} onClick={() => { setMethod(m.code); setReceived(null); setReference(''); setNote(null); }}>
+                    {m.kind === 'STORE_CREDIT' ? 'Credit note' : m.name}
                   </Button>
                 ))}
               </div>
@@ -319,6 +365,19 @@ function Register({ till }: { till: Till }) {
                   </Flex>
                   <Row label="Change to return" value={<strong style={{ color: token.colorSuccess, fontSize: 18 }}>{rupees(change)}</strong>} />
                 </>
+              ) : kind === 'STORE_CREDIT' ? (
+                <Flex vertical gap={8}>
+                  <Input.Search size="large" placeholder="Credit note number (scan the slip)" enterButton="Check" maxLength={60}
+                    value={reference} onChange={(e) => { setReference(e.target.value); setNote(null); }} onSearch={() => void checkNote()} />
+                  {note && note.balance < total && (
+                    <Alert type="info" showIcon title={`${note.no} covers ${rupees(note.balance)} of ${rupees(total)}.`}
+                      action={<Button size="small" onClick={() => {
+                        setMode('split');
+                        setSplit([{ code: method, amount: note.balance, reference: note.no }, { code: 'CASH', amount: round2(total - note.balance) }]);
+                      }}>Pay the rest</Button>} />
+                  )}
+                  {note && note.balance >= total && <Typography.Text type="success">{note.no} has {rupees(note.balance)}; it covers this bill.</Typography.Text>}
+                </Flex>
               ) : kind !== 'CREDIT' ? (
                 <Input size="large" placeholder="Reference (last 4 digits / transaction ID)" maxLength={60}
                   value={reference} onChange={(e) => setReference(e.target.value)} />
@@ -526,7 +585,8 @@ function SplitRows({ till, rows, onChange, due }: { till: Till; rows: PayRow[]; 
               options={till.paymentMethods.map((m) => ({ value: m.code, label: m.name }))} />
             <InputNumber min={0} max={99_999_999} precision={0} prefix="Rs" value={r.amount} onChange={(v) => set(i, { amount: v })} style={{ flex: 1 }} />
             {k && k !== 'CASH' && k !== 'CREDIT' && (
-              <Input placeholder="Ref" style={{ width: 80 }} value={r.reference} onChange={(e) => set(i, { reference: e.target.value })} />
+              <Input placeholder={k === 'STORE_CREDIT' ? 'Note no' : 'Ref'} style={{ width: k === 'STORE_CREDIT' ? 130 : 80 }}
+                value={r.reference} onChange={(e) => set(i, { reference: e.target.value })} />
             )}
             <Button type="text" aria-label="Remove" icon={<X size={14} />} onClick={() => onChange(rows.filter((_, j) => j !== i))} />
           </Flex>

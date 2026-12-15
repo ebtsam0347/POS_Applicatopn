@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Button, DatePicker, Descriptions, Drawer, Flex, Input, Table, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Printer, Search, ShoppingCart } from 'lucide-react';
+import { Printer, Search, ShoppingCart, Undo2 } from 'lucide-react';
 import dayjs, { type Dayjs } from 'dayjs';
 import { http } from '@/lib/http';
 import { amount, dateTime, rupees } from '@/lib/format';
@@ -12,7 +12,8 @@ import { PageHeader } from '@/components/PageHeader';
 import { StatusPill } from '@/components/StatusPill';
 import type { Page } from '@/pages/admin/api';
 import { Receipt, printReceipt } from './Receipt';
-import { salesApi, type InvoiceSummary } from './api';
+import { ReturnDone, ReturnDrawer, VoidButton } from './Returns';
+import { salesApi, type InvoiceSummary, type SaleReturn } from './api';
 
 /** Bills of this branch: search by number, customer name or phone; open one to see it or reprint. */
 export function InvoicesPage() {
@@ -59,12 +60,26 @@ export function InvoicesPage() {
 
 function InvoiceDrawer({ id, onClose }: { id: number; onClose: () => void }) {
   const inv = useQuery({ queryKey: ['invoice', id], queryFn: () => salesApi.invoice(id) });
+  const canSell = useCan('sales.invoices.write');
+  const canVoid = useCan('sales.invoices.void');
+  const [returning, setReturning] = useState(false);
+  const [done, setDone] = useState<SaleReturn | null>(null);
   const i = inv.data;
+  const canReturn = canSell && i?.status === 'POSTED' && i.lines.some((l) => l.returnedQty < l.qty);
   return (
-    <Drawer open onClose={onClose} size={560} title={i ? `Bill ${i.invoiceNo}` : 'Bill'} loading={inv.isLoading}
-      extra={i && <Button icon={<Printer size={16} />} onClick={() => printReceipt()}>Print receipt</Button>}>
+    <Drawer open onClose={onClose} size={600} title={i ? `Bill ${i.invoiceNo}` : 'Bill'} loading={inv.isLoading}
+      extra={i && (
+        <Flex gap={8}>
+          {canReturn && <Button icon={<Undo2 size={16} />} onClick={() => setReturning(true)}>Return items</Button>}
+          {canSell && <VoidButton invoice={i} canVoid={canVoid} onVoided={() => void inv.refetch()} />}
+          {!done && <Button icon={<Printer size={16} />} onClick={() => printReceipt()}>Print</Button>}
+        </Flex>
+      )}>
       {i && (
         <Flex vertical gap={16}>
+          {i.status === 'VOIDED' && (
+            <StatusPill tone="error">Voided {dateTime(i.voidedAt)} by {i.voidedBy}: {i.voidReason}</StatusPill>
+          )}
           <Descriptions size="small" column={1} bordered items={[
             { label: 'Time', children: dateTime(i.soldAt) },
             { label: 'Cashier', children: i.cashier },
@@ -87,7 +102,18 @@ function InvoiceDrawer({ id, onClose }: { id: number; onClose: () => void }) {
             ...i.payments.map((p) => ({ label: p.methodName, children: `${rupees(p.amount)}${p.reference ? ` · ${p.reference}` : ''}` })),
             ...(i.changeDue ? [{ label: 'Change given', children: rupees(i.changeDue) }] : []),
           ]} />
-          <Receipt invoice={i} />
+          {i.returns.length > 0 && (
+            <Table size="small" rowKey="id" pagination={false} dataSource={i.returns} title={() => 'Returns'} columns={[
+              { title: 'Return', dataIndex: 'returnNo' },
+              { title: 'Time', dataIndex: 'returnedAt', render: (v: string) => dateTime(v) },
+              { title: 'Refund', dataIndex: 'refundMethod', render: (v: string) => ({ CASH: 'Cash', STORE_CREDIT: 'Credit note', ACCOUNT: 'Account' } as Record<string, string>)[v] },
+              { title: 'Amount', dataIndex: 'total', align: 'right', render: (v: number) => amount(v, false) },
+            ]} />
+          )}
+          {!done && <Receipt invoice={i} />}
+          {returning && <ReturnDrawer invoice={i} open onClose={() => setReturning(false)}
+            onDone={(r) => { setReturning(false); setDone(r); void inv.refetch(); }} />}
+          <ReturnDone ret={done} onClose={() => setDone(null)} />
         </Flex>
       )}
     </Drawer>

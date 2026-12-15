@@ -20,10 +20,12 @@ import com.pos.sales.dto.request.CheckoutRequest;
 import com.pos.sales.dto.request.PaymentRequest;
 import com.pos.sales.dto.request.SaleLineRequest;
 import com.pos.sales.dto.response.InvoiceDto;
+import com.pos.sales.entity.CreditNote;
 import com.pos.sales.entity.Invoice;
 import com.pos.sales.entity.InvoiceLine;
 import com.pos.sales.entity.InvoicePayment;
 import com.pos.sales.entity.Shift;
+import com.pos.sales.repository.CreditNoteRepository;
 import com.pos.sales.repository.InvoiceLineRepository;
 import com.pos.sales.repository.InvoicePaymentRepository;
 import com.pos.sales.repository.InvoiceRepository;
@@ -65,6 +67,7 @@ public class CheckoutService {
     private final InvoiceRepository invoices;
     private final InvoiceLineRepository lines;
     private final InvoicePaymentRepository payments;
+    private final CreditNoteRepository creditNotes;
     private final ShiftService shifts;
     private final StockService stock;
     private final VariantInfo variants;
@@ -80,7 +83,7 @@ public class CheckoutService {
 
     private record Priced(SaleLineRequest req, VariantInfo.Info item, BigDecimal gross, BigDecimal lineDiscount) {}
 
-    private record Paid(PaymentMethod method, BigDecimal amount, String reference) {}
+    private record Paid(PaymentMethod method, BigDecimal amount, String reference, CreditNote note) {}
 
     @Transactional
     public InvoiceDto checkout(CheckoutRequest req) {
@@ -142,15 +145,27 @@ public class CheckoutService {
 
         // ---- payments
         List<Paid> paid = new ArrayList<>();
+        Map<Long, BigDecimal> noteUse = new LinkedHashMap<>();
         BigDecimal cash = BigDecimal.ZERO;
         BigDecimal nonCash = BigDecimal.ZERO;
         BigDecimal onAccount = BigDecimal.ZERO;
         for (PaymentRequest p : req.payments()) {
             PaymentMethod m = methods.requireActive(p.methodCode().trim());
             BigDecimal amount = Money.of(p.amount());
+            CreditNote note = null;
             switch (m.getKind()) {
-                case "STORE_CREDIT" -> throw ApiException.badRequest("STORE_CREDIT_NOT_YET",
-                        "Store credit notes can't be used yet; they come with returns.");
+                case "STORE_CREDIT" -> {
+                    String no = blank(p.reference());
+                    if (no == null) throw ApiException.badRequest("CREDIT_NOTE_REQUIRED", "Enter the credit note number.");
+                    note = creditNotes.lockByNo(no)
+                            .orElseThrow(() -> ApiException.badRequest("CREDIT_NOTE_NOT_FOUND", "Credit note " + no + " not found."));
+                    BigDecimal left = note.getBalance().subtract(noteUse.getOrDefault(note.getId(), BigDecimal.ZERO));
+                    noteUse.merge(note.getId(), amount, BigDecimal::add);
+                    if (left.compareTo(amount) < 0) {
+                        throw ApiException.unprocessable("CREDIT_NOTE_BALANCE", "Credit note " + note.getNoteNo()
+                                + " has only Rs " + left.toPlainString() + " left.");
+                    }
+                }
                 case "CREDIT" -> {
                     if (customer == null) {
                         throw ApiException.badRequest("CUSTOMER_REQUIRED", "Pick the customer to sell on account.");
@@ -160,7 +175,7 @@ public class CheckoutService {
                 default -> { }
             }
             if ("CASH".equals(m.getKind())) cash = cash.add(amount); else nonCash = nonCash.add(amount);
-            paid.add(new Paid(m, amount, blank(p.reference())));
+            paid.add(new Paid(m, amount, note != null ? note.getNoteNo() : blank(p.reference()), note));
         }
         BigDecimal tendered = cash.add(nonCash);
         if (tendered.compareTo(total) < 0) {
@@ -264,6 +279,10 @@ public class CheckoutService {
             ip.setAccountId(p.method().getAccountId());
             ip.setAmount(amount);
             ip.setReference(p.reference());
+            if (p.note() != null) {
+                p.note().setBalance(p.note().getBalance().subtract(amount));
+                ip.setCreditNoteId(p.note().getId());
+            }
             payments.save(ip);
             saved.add(ip);
         }

@@ -5,7 +5,13 @@ import com.pos.common.web.PageResponse;
 import com.pos.sales.dto.request.CashMovementRequest;
 import com.pos.sales.dto.request.CheckoutRequest;
 import com.pos.sales.dto.request.CloseShiftRequest;
+import com.pos.sales.dto.request.CustomerReceiptRequest;
 import com.pos.sales.dto.request.OpenShiftRequest;
+import com.pos.sales.dto.request.ReturnRequest;
+import com.pos.sales.dto.request.VoidRequest;
+import com.pos.sales.dto.response.CreditNoteDto;
+import com.pos.sales.dto.response.CustomerReceiptDto;
+import com.pos.sales.dto.response.ReturnDto;
 import com.pos.sales.dto.response.CashMovementDto;
 import com.pos.sales.dto.response.InvoiceDto;
 import com.pos.sales.dto.response.InvoiceSummaryDto;
@@ -13,6 +19,8 @@ import com.pos.sales.dto.response.ShiftDto;
 import com.pos.sales.dto.response.ShiftSummaryDto;
 import com.pos.sales.dto.response.TillDto;
 import com.pos.sales.service.CheckoutService;
+import com.pos.sales.service.CustomerAccountService;
+import com.pos.sales.service.ReturnService;
 import com.pos.sales.service.SalesQueryService;
 import com.pos.sales.service.ShiftService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -40,6 +48,8 @@ public class SalesController {
     private final ShiftService shifts;
     private final CheckoutService checkout;
     private final SalesQueryService query;
+    private final ReturnService returns;
+    private final CustomerAccountService accounts;
 
     // ------------------------------------------------------------ till
 
@@ -74,6 +84,52 @@ public class SalesController {
     @RequirePermission("sales.invoices.read")
     public InvoiceDto invoice(@PathVariable long id) {
         return query.invoice(id);
+    }
+
+    @Operation(summary = "Void a whole bill while its shift is open (sales.invoices.void or a manager's approval token)")
+    @PostMapping("/sales/invoices/{id}/void")
+    @RequirePermission("sales.invoices.write")
+    public InvoiceDto voidInvoice(@PathVariable long id, @Valid @RequestBody VoidRequest req) {
+        return returns.voidInvoice(id, req);
+    }
+
+    // ------------------------------------------------------------ returns, credit notes, customer payments
+
+    @Operation(summary = "Take back pieces of a bill: refund in cash, as a credit note or off the customer's account")
+    @PostMapping("/sales/returns")
+    @ResponseStatus(HttpStatus.CREATED)
+    @RequirePermission("sales.invoices.write")
+    public ReturnDto returnItems(@Valid @RequestBody ReturnRequest req) {
+        return returns.returnItems(req);
+    }
+
+    @Operation(summary = "One return, for the return slip")
+    @GetMapping("/sales/returns/{id}")
+    @RequirePermission("sales.invoices.read")
+    public ReturnDto returnSlip(@PathVariable long id) {
+        return returns.returnDto(id);
+    }
+
+    @Operation(summary = "A store credit note and what is left on it")
+    @GetMapping("/sales/credit-notes/{noteNo}")
+    @RequirePermission("sales.invoices.write")
+    public CreditNoteDto creditNote(@PathVariable String noteNo) {
+        return accounts.creditNote(noteNo);
+    }
+
+    @Operation(summary = "What a customer owes on account")
+    @GetMapping("/sales/customers/{id}/balance")
+    @RequirePermission("sales.invoices.write")
+    public CustomerAccountService.Balance customerBalance(@PathVariable long id) {
+        return accounts.balance(id);
+    }
+
+    @Operation(summary = "A customer pays towards what they owe")
+    @PostMapping("/sales/customer-receipts")
+    @ResponseStatus(HttpStatus.CREATED)
+    @RequirePermission("sales.receipts.write")
+    public CustomerReceiptDto receive(@Valid @RequestBody CustomerReceiptRequest req) {
+        return accounts.receive(req);
     }
 
     // ------------------------------------------------------------ shifts

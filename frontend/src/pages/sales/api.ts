@@ -1,3 +1,4 @@
+import dayjs from 'dayjs';
 import { http } from '@/lib/http';
 
 export type Shift = {
@@ -15,6 +16,7 @@ export type ShiftSummary = {
   shift: Shift; bills: number; gross: number; discount: number; total: number;
   byMethod: { code: string; name: string; kind: string; amount: number }[];
   cashSales: number; cashIn: number; cashOut: number; expectedCash: number; movements: CashMovement[];
+  voided: number; returns: number; returnsTotal: number; cashRefunds: number; cashReceived: number; receivedOnAccount: number;
 };
 
 export type PaymentMethodRef = { code: string; name: string; kind: string };
@@ -33,11 +35,28 @@ export type Invoice = {
   salesmanId: number | null; salesmanName: string | null; status: 'POSTED' | 'VOIDED';
   gross: number; discount: number; roundOff: number; total: number; tendered: number; changeDue: number;
   discountApprovedBy: string | null; notes: string | null; journalEntryId: number | null;
-  lines: { lineNo: number; variantId: number; sku: string; barcode: string; label: string; qty: number; unitPrice: number;
-    discount: number; lineTotal: number }[];
+  lines: { id: number; lineNo: number; variantId: number; sku: string; barcode: string; label: string; qty: number; unitPrice: number;
+    discount: number; lineTotal: number; returnedQty: number }[];
   payments: { methodCode: string; methodName: string; kind: string; amount: number; reference: string | null }[];
   shop: Shop;
+  voidedAt: string | null; voidedBy: string | null; voidReason: string | null;
+  returns: { id: number; returnNo: string; returnedAt: string; total: number; refundMethod: RefundMethod }[];
+  shiftOpen: boolean;
 };
+
+export type RefundMethod = 'CASH' | 'STORE_CREDIT' | 'ACCOUNT';
+
+export type SaleReturn = {
+  id: number; returnNo: string; invoiceId: number; invoiceNo: string; returnedAt: string; cashier: string;
+  customerName: string | null; gross: number; discount: number; roundOff: number; total: number;
+  refundMethod: RefundMethod; creditNoteNo: string | null; reason: string; approvedBy: string | null;
+  lines: { lineNo: number; sku: string; label: string; qty: number; unitPrice: number; discount: number; lineTotal: number }[];
+  shop: Shop;
+};
+
+export type CreditNote = { id: number; noteNo: string; customerId: number | null; customerName: string | null; amount: number; balance: number; issuedAt: string };
+
+export type CustomerBalance = { customerId: number; name: string; phone: string | null; owes: number; creditLimit: number };
 
 export type InvoiceSummary = {
   id: number; invoiceNo: string; soldAt: string; cashier: string; customerName: string | null; pieces: number;
@@ -65,6 +84,16 @@ export const salesApi = {
     http.post<CashMovement>('/sales/shifts/current/cash', body),
   checkout: (body: CheckoutRequest) => http.post<Invoice>('/sales/invoices', body),
   invoice: (id: number) => http.get<Invoice>(`/sales/invoices/${id}`),
+  voidInvoice: (id: number, reason: string, overrideToken?: string) =>
+    http.post<Invoice>(`/sales/invoices/${id}/void`, { reason, overrideToken }),
+  returnItems: (body: { idempotencyKey: string; invoiceId: number; lines: { invoiceLineId: number; qty: number }[];
+    refundMethod: RefundMethod; reason: string; overrideToken?: string }) => http.post<SaleReturn>('/sales/returns', body),
+  creditNote: (no: string) => http.get<CreditNote>(`/sales/credit-notes/${encodeURIComponent(no.trim())}`),
+  customerBalance: (id: number) => http.get<CustomerBalance>(`/sales/customers/${id}/balance`),
+  receive: (body: { customerId: number; methodCode: string; amount: number; reference?: string; notes?: string }) =>
+    http.post<{ receiptNo: string; customerName: string; amount: number; stillOwes: number }>('/sales/customer-receipts', body),
+  findBill: (no: string) => http.get<{ items: InvoiceSummary[] }>(
+    `/sales/invoices?from=2000-01-01&to=${dayjs().format('YYYY-MM-DD')}&size=5&q=${encodeURIComponent(no.trim())}`),
   approve: (body: { username: string; password: string; permission: string; action: string; reference?: string }) =>
     http.post<{ overrideToken: string; approvedBy: string; approvedByName: string }>('/auth/override', body),
 };

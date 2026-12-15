@@ -41,7 +41,7 @@ public class SalesQueryService {
         CurrentUser u = CurrentUserHolder.require();
         ShiftDto shift = shifts.findOpen(u.id(), u.branchId()).map(ShiftDto::of).orElse(null);
         List<TillDto.Method> pm = methods.findAllByOrderBySortOrderAsc().stream()
-                .filter(m -> m.isActive() && !"STORE_CREDIT".equals(m.getKind()))
+                .filter(m -> m.isActive())
                 .map(m -> new TillDto.Method(m.getCode(), m.getName(), m.getKind())).toList();
         List<TillDto.SalesmanRef> sm = salesmen.findAllByOrderByNameAsc().stream()
                 .filter(s -> s.isActive() && (s.getBranchId() == null || s.getBranchId() == u.branchId()))
@@ -66,16 +66,17 @@ public class SalesQueryService {
         checkBranch(((Number) r.get("branch_id")).longValue());
         List<InvoiceDto.Line> lines = jdbc.query("""
                 select l.line_no, l.variant_id, v.sku, v.barcode, p.name, v.colour, v.size, l.qty, l.unit_price,
-                       l.discount, l.line_total
+                       l.discount, l.line_total, l.id,
+                       (select coalesce(sum(rl.qty), 0) from sales.return_lines rl where rl.invoice_line_id = l.id) as returned
                 from sales.invoice_lines l
                 join catalog.variants v on v.id = l.variant_id
                 join catalog.products p on p.id = v.product_id
                 where l.invoice_id = :id order by l.line_no""", p, (rs, i) -> {
             String options = String.join(" / ", java.util.stream.Stream.of(rs.getString(6), rs.getString(7))
                     .filter(x -> x != null && !x.isBlank()).toList());
-            return new InvoiceDto.Line(rs.getInt(1), rs.getLong(2), rs.getString(3), rs.getString(4),
+            return new InvoiceDto.Line(rs.getLong(12), rs.getInt(1), rs.getLong(2), rs.getString(3), rs.getString(4),
                     options.isEmpty() ? rs.getString(5) : rs.getString(5) + " — " + options, rs.getInt(8),
-                    rs.getBigDecimal(9), rs.getBigDecimal(10), rs.getBigDecimal(11));
+                    rs.getBigDecimal(9), rs.getBigDecimal(10), rs.getBigDecimal(11), rs.getInt(13));
         });
         List<InvoiceDto.Payment> pays = jdbc.query("""
                 select ip.method_code, m.name, ip.kind, ip.amount, ip.reference
@@ -83,6 +84,14 @@ public class SalesQueryService {
                 where ip.invoice_id = :id order by ip.line_no""", p,
                 (rs, i) -> new InvoiceDto.Payment(rs.getString(1), rs.getString(2), rs.getString(3), rs.getBigDecimal(4),
                         rs.getString(5)));
+        List<InvoiceDto.ReturnRef> returns = jdbc.query("""
+                select id, return_no, returned_at, total, refund_method from sales.returns
+                where invoice_id = :id order by id""", p,
+                (rs, i) -> new InvoiceDto.ReturnRef(rs.getLong(1), rs.getString(2), rs.getTimestamp(3).toLocalDateTime(),
+                        rs.getBigDecimal(4), rs.getString(5)));
+        long shiftId = ((Number) r.get("shift_id")).longValue();
+        boolean shiftOpen = Boolean.TRUE.equals(jdbc.queryForObject(
+                "select status = 'OPEN' from sales.shifts where id = :s", new MapSqlParameterSource("s", shiftId), Boolean.class));
         long branchId = ((Number) r.get("branch_id")).longValue();
         return new InvoiceDto(id, (String) r.get("invoice_no"), branchId, branchName(branchId),
                 ((Number) r.get("shift_id")).longValue(), ((java.sql.Date) r.get("invoice_date")).toLocalDate(),
@@ -92,7 +101,9 @@ public class SalesQueryService {
                 (BigDecimal) r.get("gross"), (BigDecimal) r.get("discount"), (BigDecimal) r.get("round_off"),
                 (BigDecimal) r.get("total"), (BigDecimal) r.get("tendered"), (BigDecimal) r.get("change_due"),
                 (String) r.get("discount_approved_by"), (String) r.get("notes"), longOrNull(r.get("journal_entry_id")),
-                lines, pays, shop());
+                lines, pays, shop(),
+                r.get("voided_at") == null ? null : ((java.sql.Timestamp) r.get("voided_at")).toLocalDateTime(),
+                (String) r.get("voided_by"), (String) r.get("void_reason"), returns, shiftOpen);
     }
 
     /** Bills of the caller's branch, newest first. q matches the bill number or the customer's name/phone. */

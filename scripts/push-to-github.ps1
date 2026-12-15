@@ -15,7 +15,9 @@ if (-not (git config user.name)) { git config user.name 'Anwar ur Rehman' }
 if (-not (git config user.email)) { git config user.email (Read-Host 'Your GitHub email (for commits)') }
 git add -A
 git status --short | Select-Object -First 15
-git commit -m "Urban Grid POS: phases 1-5a (auth, catalog, accounts, inventory, till)" 2>$null
+$msgFile = Join-Path $root 'logs\commit-message.txt'
+$msg = if (Test-Path $msgFile) { Get-Content $msgFile -Raw } else { "POS update $(Get-Date -Format 'yyyy-MM-dd HH:mm')" }
+git commit -m $msg.Trim() 2>$null
 if ((git remote) -contains 'origin') { git remote set-url origin $RepoUrl } else { git remote add origin $RepoUrl }
 git push -u origin main 2>&1 | Write-Host
 if ($LASTEXITCODE -ne 0) {

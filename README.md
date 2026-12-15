@@ -158,3 +158,14 @@ Discounts above the cashier limit (Shop settings) need a manager to approve at t
 shift with a cash count; any shortage or excess is posted to Cash short / Cash over.
 Every bill posts: Dr cash/card/wallet/receivable, Dr discounts, Cr sales; Dr cost of goods sold, Cr inventory.
 Run all backend tests with `dev-test.bat` (Docker Desktop must be running).
+
+## Returns, voids, credit notes, customer payments (phase 5b)
+
+- **Return / exchange**: in the till press **Return**, scan the receipt barcode (or type the bill number), choose the
+  pieces and refund as a **credit note** (exchange or later visit), **cash** from the drawer, or **off the customer's
+  account**. Refunds are what the customer actually paid (their share of discounts). Bills older than
+  `sales.return-days` (default 7) need a manager. A credit note is spent in the till with the *Store credit note* method.
+- **Void**: a whole bill can be voided from **Bills** while its shift is open and nothing was returned from it;
+  cashiers need a manager's approval. Stock goes back and the journal entry is reversed.
+- **Take payment**: customers who bought on account pay towards it at the till (cash counts in the drawer).
+- **Hold (F4) / Held**: park a bill while serving another customer and recall it later (kept on this computer).

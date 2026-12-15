@@ -46,4 +46,7 @@ public class InvoicePayment {
 
     @Column(length = 60)
     private String reference;
+
+    @Column(name = "credit_note_id")
+    private Long creditNoteId;
 }
