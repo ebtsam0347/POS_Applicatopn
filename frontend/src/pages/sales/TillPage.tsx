@@ -1,19 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
-  Alert, App, AutoComplete, Avatar, Button, Empty, Flex, Form, Input, InputNumber, Modal, Popover, Segmented, Select, Spin,
+  Alert, App, AutoComplete, Avatar, Button, Flex, Form, Input, InputNumber, Modal, Popover, Segmented, Select, Spin,
   Tooltip, Typography, theme as antdTheme,
 } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
-  ArrowLeft, Barcode, CheckCircle2, Clock, MessageCircle, Minus, Percent, Plus, Printer, ReceiptText, ScanLine, Star, Trash2,
+  ArrowLeft, Barcode, CheckCircle2, Clock, MessageCircle, Minus, Percent, Plus, Printer, ReceiptText, Star, Trash2,
   UserPlus, X,
 } from 'lucide-react';
 import dayjs from 'dayjs';
 import { useAuth, useCan } from '@/auth';
 import { http } from '@/lib/http';
 import { ApiError, errorMessage } from '@/lib/api-error';
-import { amount, rupees } from '@/lib/format';
+import { amount, rupees, shortAmount } from '@/lib/format';
 import { useDebounced } from '@/lib/use-debounced';
 import { KbdHint } from '@/components/KbdHint';
 import { IdleLock } from '@/components/IdleLock';
@@ -25,6 +25,7 @@ import { ManagerApproval } from './ManagerApproval';
 import { Receipt, printReceipt } from './Receipt';
 import { WhatsAppButton } from './WhatsApp';
 import { OfflineBar } from './OfflineBar';
+import { EmptyBill, MethodPicker, TotalDisplay } from './TillParts';
 import { isOffline, keepSale, lookupOffline, nextOfflineRef, useCatalogCopy, useOfflineQueue, type OfflineQueue } from './offline';
 import { HoldButtons, TakePaymentButton, TillReturnButton, loadHeld, saveHeld, type HeldBill } from './TillExtras';
 import { round2, roundTo, salesApi, type Customer, type Invoice, type ShiftSummary, type Till } from './api';
@@ -382,18 +383,29 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
   const card = { background: token.colorBgContainer, border: `1px solid ${token.colorBorderSecondary}`, borderRadius: 12 } as const;
 
   return (
-    <main style={{ flex: 1, display: 'flex', flexWrap: 'wrap', gap: 20, padding: '20px 24px', alignItems: 'stretch' }}>
+    <main style={{ flex: 1, display: 'flex', flexWrap: 'wrap', gap: 16, padding: '16px 20px', alignItems: 'stretch' }}>
       {/* ---------------- left: scan + cart */}
-      <section style={{ flex: '999 1 620px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <section style={{ flex: '999 1 620px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <ScanBox onPick={add} inputRef={scanRef} />
         <div style={{ ...card, flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 360 }}>
-          <CartHeader />
-          <div style={{ flex: 1, overflowY: 'auto' }}>
+          {lines.length > 0 && <CartHeader />}
+          <div style={{ flex: 1, overflowY: 'auto', background: lines.length ? undefined : token.colorFillQuaternary }}>
             {lines.length === 0 ? (
-              <Empty style={{ marginTop: 60 }} image={<ScanLine size={44} strokeWidth={1.25} color={token.colorTextQuaternary} />}
-                description={done ? `Bill ${done.invoiceNo} saved. Scan the next item.` : 'Scan a barcode or search to add items'} />
-            ) : lines.map((l) => (
-              <CartRow key={l.key} line={l}
+              <EmptyBill onPick={add} savedNote={done && (
+                <Flex align="center" gap={12} wrap style={{ padding: '12px 14px', borderRadius: 10,
+                  background: token.colorSuccessBg, border: `1px solid ${token.colorSuccessBorder}` }}>
+                  <CheckCircle2 size={20} color={token.colorSuccess} />
+                  <span style={{ fontWeight: 600 }}>Bill {done.invoiceNo} saved</span>
+                  <span className="money" style={{ color: token.colorTextSecondary }}>
+                    {rupees(done.total)}{done.changeDue > 0 ? `, change ${rupees(done.changeDue)}` : ''}
+                  </span>
+                  <div style={{ flex: 1 }} />
+                  <Button size="small" icon={<Printer size={14} />} onClick={() => printReceipt()}>Reprint</Button>
+                  <WhatsAppButton invoice={done} icon={<MessageCircle size={14} />} />
+                </Flex>
+              )} />
+            ) : lines.map((l, i) => (
+              <CartRow key={l.key} n={i + 1} line={l}
                 onQty={(q) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: q } : x)))}
                 onDiscount={(d) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, discAmount: d.amount, discPercent: d.percent } : x)))}
                 onRemove={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} />
@@ -402,21 +414,20 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
           <Flex wrap gap={10} style={{ padding: '12px 20px', borderTop: `1px solid ${token.colorBorderSecondary}`, background: token.colorFillQuaternary }}>
             <HoldButtons held={held} canHold={lines.length > 0} onHold={hold} onRecall={recall} />
             <DiscountButton label="Bill discount" value={billDisc} onChange={setBillDisc} max={afterLines} disabled={!lines.length} />
-            {done && (
-              <>
-                <Button icon={<Printer size={16} />} onClick={() => printReceipt()}>Reprint {done.invoiceNo}</Button>
-                <WhatsAppButton invoice={done} icon={<MessageCircle size={16} />} />
-              </>
-            )}
             <div style={{ flex: 1 }} />
+            {lines.length > 0 && (
+              <span style={{ alignSelf: 'center', fontSize: 13, color: token.colorTextSecondary }}>
+                {lines.length} item{lines.length === 1 ? '' : 's'}, {pieces} piece{pieces === 1 ? '' : 's'}
+              </span>
+            )}
             <Button danger disabled={!lines.length} onClick={reset}>Clear <KbdHint keys="Esc" style={{ marginLeft: 6 }} /></Button>
           </Flex>
         </div>
       </section>
 
       {/* ---------------- right: customer, totals, payment */}
-      <aside style={{ flex: '1 1 380px', maxWidth: 460, display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <div style={{ ...card, padding: 16, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+      <aside style={{ flex: '1 1 380px', maxWidth: 440, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ ...card, padding: '12px 14px', display: 'grid', gridTemplateColumns: '3fr 2fr', gap: 10 }}>
           <div>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>Customer</Typography.Text>
             <CustomerPicker value={customer} onChange={(c) => { setCustomer(c); setRedeem(null); }} canAdd={canAddCustomer} />
@@ -443,49 +454,43 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
           )}
         </div>
 
-        <div style={{ ...card, padding: 20, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <Row label={`Subtotal · ${pieces} piece${pieces === 1 ? '' : 's'}`} value={rupees(gross)} />
-          {pointsValue > 0 && (
-            <Row label={`Points used · ${redeem}`} value={<span style={{ color: token.colorSuccess }}>−{rupees(pointsValue)}</span>} />
-          )}
-          {discount - pointsValue > 0 && (
-            <Row label={<>Discount {overLimit && <Typography.Text type="warning" style={{ fontSize: 12 }}>· needs approval</Typography.Text>}</>}
-              value={<span style={{ color: token.colorSuccess }}>−{rupees(round2(discount - pointsValue))}</span>} />
-          )}
-          {roundOff !== 0 && <Row label="Rounding" value={`${roundOff > 0 ? '+' : '−'}${rupees(Math.abs(roundOff))}`} />}
-          <div style={{ height: 1, background: token.colorBorderSecondary, margin: '4px 0' }} />
-          <Flex justify="space-between" align="baseline">
-            <Typography.Text strong style={{ fontSize: 15 }}>Total</Typography.Text>
-            <span className="money" style={{ fontSize: 38, fontWeight: 700, letterSpacing: '-0.02em', color: token.colorTextHeading }}>{rupees(total)}</span>
-          </Flex>
-        </div>
+        <TotalDisplay total={total} pieces={pieces} rows={[
+          { label: 'Items at full price', value: rupees(gross) },
+          ...(discount - pointsValue > 0 ? [{ label: overLimit ? 'Discount (needs approval)' : 'Discount', value: `−${rupees(round2(discount - pointsValue))}`, good: true }] : []),
+          ...(pointsValue > 0 ? [{ label: `Points used (${redeem})`, value: `−${rupees(pointsValue)}`, good: true }] : []),
+          ...(roundOff !== 0 ? [{ label: 'Rounding', value: `${roundOff > 0 ? '+' : '−'}${rupees(Math.abs(roundOff))}` }] : []),
+        ]} />
 
-        <div style={{ ...card, padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <Segmented block value={mode} onChange={(v) => {
-            setMode(v as 'single' | 'split');
-            if (v === 'split' && split.length === 0) setSplit([{ code: till.paymentMethods[0]?.code ?? 'CASH', amount: total || null }]);
-          }} options={[{ label: 'One method', value: 'single' }, { label: 'Split', value: 'split' }]} />
+        <div style={{ ...card, padding: 16, display: 'flex', flexDirection: 'column', gap: 12, flex: 1 }}>
+          <Flex justify="space-between" align="center">
+            <span style={{ fontSize: 15, fontWeight: 600 }}>Payment</span>
+            <Segmented size="small" value={mode} onChange={(v) => {
+              setMode(v as 'single' | 'split');
+              if (v === 'split' && split.length === 0) setSplit([{ code: till.paymentMethods[0]?.code ?? 'CASH', amount: total || null }]);
+            }} options={[{ label: 'One way', value: 'single' }, { label: 'Split', value: 'split' }]} />
+          </Flex>
 
           {mode === 'single' ? (
             <>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
-                {till.paymentMethods.map((m) => (
-                  <Button key={m.code} size="large" type={method === m.code ? 'primary' : 'default'} ghost={method === m.code}
-                    style={{ height: 46, fontWeight: 600 }} onClick={() => { setMethod(m.code); setReceived(null); setReference(''); setNote(null); }}>
-                    {m.kind === 'STORE_CREDIT' ? 'Credit note' : m.name}
-                  </Button>
-                ))}
-              </div>
+              <MethodPicker methods={till.paymentMethods} value={method}
+                onChange={(code) => { setMethod(code); setReceived(null); setReference(''); setNote(null); }} />
               {kind === 'CASH' ? (
                 <>
                   <InputNumber size="large" min={0} max={99_999_999} precision={0} prefix="Rs" placeholder={`Cash received (${amount(total, false)})`}
                     value={received} onChange={setReceived} style={{ width: '100%' }} onPressEnter={() => void pay()} />
-                  <Flex gap={6} wrap>
-                    {quickCash(total).map((v) => (
-                      <Button key={v} size="small" onClick={() => setReceived(v)}>{v === total ? 'Exact' : amount(v, false)}</Button>
-                    ))}
+                  {total > 0 && (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6 }}>
+                      {quickCash(total).map((v) => (
+                        <Button key={v} onClick={() => setReceived(v)} type={received === v ? 'primary' : 'default'} ghost={received === v}
+                          style={{ fontVariantNumeric: 'tabular-nums' }}>{v === total ? 'Exact' : shortAmount(v)}</Button>
+                      ))}
+                    </div>
+                  )}
+                  <Flex justify="space-between" align="center" style={{ padding: '10px 12px', borderRadius: 10,
+                    background: change > 0 ? token.colorSuccessBg : token.colorFillQuaternary }}>
+                    <span style={{ color: token.colorTextSecondary }}>Change to give back</span>
+                    <strong className="money" style={{ fontSize: 22, color: change > 0 ? token.colorSuccess : token.colorTextTertiary }}>{rupees(change)}</strong>
                   </Flex>
-                  <Row label="Change to return" value={<strong style={{ color: token.colorSuccess, fontSize: 18 }}>{rupees(change)}</strong>} />
                 </>
               ) : kind === 'STORE_CREDIT' ? (
                 <Flex vertical gap={8}>
@@ -512,8 +517,9 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
           )}
 
           {error && <Alert type="error" showIcon title={error} closable onClose={() => setError(null)} />}
+          <div style={{ flex: 1 }} />
           <Button type="primary" size="large" disabled={!!payProblem} loading={busy} onClick={() => void pay()}
-            style={{ height: 60, fontSize: 18, fontWeight: 600 }}>
+            style={{ height: 64, fontSize: 19, fontWeight: 700, borderRadius: 12 }}>
             {payProblem ?? <>Pay {rupees(total)} <span style={{ opacity: 0.7, fontSize: 13, marginLeft: 8 }}>F8</span></>}
           </Button>
         </div>
@@ -540,16 +546,6 @@ function quickCash(total: number): number[] {
     out.add(up > total ? up : up + step);
   }
   return [...out].sort((a, b) => a - b).slice(0, 4);
-}
-
-function Row({ label, value }: { label: ReactNode; value: ReactNode }) {
-  const { token } = useToken();
-  return (
-    <Flex justify="space-between" align="center" style={{ fontSize: 15 }}>
-      <span style={{ color: token.colorTextSecondary }}>{label}</span>
-      <span className="money">{value}</span>
-    </Flex>
-  );
 }
 
 function SavedToast({ invoice }: { invoice: Invoice }) {
@@ -628,28 +624,29 @@ function ScanBox({ onPick, inputRef }: { onPick: (v: VariantLookup) => void; inp
   );
 }
 
-const COLS = 'minmax(0, 1fr) 132px 100px 110px 72px';
+const COLS = '28px minmax(0, 1fr) 128px 96px 110px 72px';
 
 function CartHeader() {
   const { token } = useToken();
   return (
     <div style={{
-      display: 'grid', gridTemplateColumns: COLS, gap: 12, padding: '12px 20px', fontSize: 11, fontWeight: 600,
-      letterSpacing: '0.06em', textTransform: 'uppercase', color: token.colorTextTertiary, borderBottom: `1px solid ${token.colorBorderSecondary}`,
+      display: 'grid', gridTemplateColumns: COLS, gap: 12, padding: '10px 20px', fontSize: 12, fontWeight: 600,
+      color: token.colorTextTertiary, borderBottom: `1px solid ${token.colorBorderSecondary}`, background: token.colorFillQuaternary,
     }}>
-      <span>Item</span><span>Qty</span><span style={{ textAlign: 'right' }}>Price</span><span style={{ textAlign: 'right' }}>Total</span><span />
+      <span>#</span><span>Item</span><span>Qty</span><span style={{ textAlign: 'right' }}>Price</span><span style={{ textAlign: 'right' }}>Total</span><span />
     </div>
   );
 }
 
-function CartRow({ line, onQty, onDiscount, onRemove }: {
-  line: CartLine; onQty: (q: number) => void; onDiscount: (d: Discount) => void; onRemove: () => void;
+function CartRow({ n, line, onQty, onDiscount, onRemove }: {
+  n: number; line: CartLine; onQty: (q: number) => void; onDiscount: (d: Discount) => void; onRemove: () => void;
 }) {
   const { token } = useToken();
   const gross = line.item.price * line.qty;
   const d = lineDiscount(line);
   return (
     <div style={{ display: 'grid', gridTemplateColumns: COLS, gap: 12, alignItems: 'center', padding: '12px 20px', borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
+      <span style={{ fontSize: 13, color: token.colorTextTertiary, fontVariantNumeric: 'tabular-nums' }}>{n}</span>
       <div style={{ minWidth: 0 }}>
         <div style={{ fontSize: 15, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{line.item.productName}</div>
         <div style={{ fontSize: 13, color: token.colorTextSecondary }}>
@@ -657,13 +654,13 @@ function CartRow({ line, onQty, onDiscount, onRemove }: {
           {d > 0 && <span style={{ color: token.colorSuccess }}> · −{rupees(d)}{line.discPercent ? ` (${line.discPercent}%)` : ''}</span>}
         </div>
       </div>
-      <Flex align="center" gap={6}>
-        <Button aria-label="Less" icon={<Minus size={16} />} disabled={line.qty <= 1} onClick={() => onQty(line.qty - 1)} />
-        <span style={{ width: 28, textAlign: 'center', fontWeight: 600 }}>{line.qty}</span>
-        <Button aria-label="More" icon={<Plus size={16} />} onClick={() => onQty(line.qty + 1)} />
+      <Flex align="center" style={{ border: `1px solid ${token.colorBorder}`, borderRadius: 999, width: 'fit-content', padding: 2 }}>
+        <Button type="text" shape="circle" size="small" aria-label="Less" icon={<Minus size={14} />} disabled={line.qty <= 1} onClick={() => onQty(line.qty - 1)} />
+        <span style={{ width: 30, textAlign: 'center', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{line.qty}</span>
+        <Button type="text" shape="circle" size="small" aria-label="More" icon={<Plus size={14} />} onClick={() => onQty(line.qty + 1)} />
       </Flex>
       <span className="money" style={{ textAlign: 'right', color: token.colorTextSecondary }}>{amount(line.item.price, false)}</span>
-      <span className="money" style={{ textAlign: 'right', fontWeight: 600 }}>{amount(gross - d, false)}</span>
+      <span className="money" style={{ textAlign: 'right', fontWeight: 700, fontSize: 15 }}>{amount(gross - d, false)}</span>
       <Flex gap={2} justify="flex-end">
         <DiscountButton icon value={{ amount: line.discAmount, percent: line.discPercent }} onChange={onDiscount} max={gross} />
         <Tooltip title="Remove"><Button type="text" aria-label="Remove" icon={<Trash2 size={16} />} onClick={onRemove} /></Tooltip>

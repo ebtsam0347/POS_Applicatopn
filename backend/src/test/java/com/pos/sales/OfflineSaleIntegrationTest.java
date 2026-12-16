@@ -76,5 +76,10 @@ class OfflineSaleIntegrationTest extends IntegrationTestBase {
         String catalog = body(mvc.perform(get("/sales/till/catalog").header("Authorization", "Bearer " + cashier))
                 .andExpect(status().isOk()).andReturn());
         assertThat(catalog).contains("\"variantId\":" + variant);
+
+        // Quick picks: something has sold today, so the list isn't empty and each carries its shelf stock
+        mvc.perform(get("/sales/till/quick-items").header("Authorization", "Bearer " + cashier))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].item.variantId").isNumber())
+                .andExpect(jsonPath("$[0].stock").isNumber());
     }
 }

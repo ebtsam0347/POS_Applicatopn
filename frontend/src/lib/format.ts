@@ -25,6 +25,13 @@ export function amount(v: number | null | undefined, blankZero = true): string {
   return Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+/** Like amount, but whole rupees show without ".00" (prices at the till are almost always whole). */
+export function shortAmount(v: number | null | undefined): string {
+  if (v == null) return '';
+  const n = Number(v);
+  return n.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 });
+}
+
 export function dateOnly(v: string | null | undefined): string {
   return v ? dayjs(v).format('DD MMM YYYY') : '—';
 }

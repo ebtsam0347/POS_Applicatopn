@@ -202,4 +202,43 @@ public class SalesQueryService {
                         rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8),
                         rs.getBigDecimal(9), rs.getBoolean(10)));
     }
+
+    /** An item for the till's quick picks, with what is on the shelf and how many sold lately. */
+    public record QuickItem(com.pos.catalog.dto.response.VariantLookupDto item, int stock, int sold) {}
+
+    /**
+     * The 12 best sellers of the user's branch over the last 30 days; while nothing has
+     * sold yet, the newest items that are in stock.
+     */
+    @Transactional(readOnly = true)
+    public List<QuickItem> quickItems() {
+        long branch = CurrentUserHolder.require().branchId();
+        MapSqlParameterSource p = new MapSqlParameterSource("b", branch);
+        String cols = """
+                select v.id, p.id, p.article_code, p.name, v.size, v.colour, v.sku, v.barcode, v.price, v.active,
+                       coalesce(sl.qty, 0) as stock, coalesce(t.sold, 0) as sold
+                """;
+        org.springframework.jdbc.core.RowMapper<QuickItem> map = (rs, i) -> new QuickItem(
+                new com.pos.catalog.dto.response.VariantLookupDto(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4),
+                        rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8), rs.getBigDecimal(9), rs.getBoolean(10)),
+                rs.getInt(11), rs.getInt(12));
+        List<QuickItem> top = jdbc.query("""
+                with t as (
+                    select l.variant_id, sum(l.qty) as sold from sales.invoice_lines l
+                    join sales.invoices i on i.id = l.invoice_id
+                    where i.branch_id = :b and i.status = 'POSTED' and i.invoice_date >= current_date - 30
+                    group by l.variant_id order by 2 desc limit 12)
+                """ + cols + """
+                from t join catalog.variants v on v.id = t.variant_id join catalog.products p on p.id = v.product_id
+                left join inventory.stock_levels sl on sl.variant_id = v.id and sl.branch_id = :b
+                where v.active and p.active order by t.sold desc, v.id""", p, map);
+        if (!top.isEmpty()) return top;
+        return jdbc.query("""
+                with t as (select null::bigint as variant_id, 0 as sold)
+                """ + cols + """
+                from catalog.variants v join catalog.products p on p.id = v.product_id
+                join inventory.stock_levels sl on sl.variant_id = v.id and sl.branch_id = :b and sl.qty > 0
+                left join t on false
+                where v.active and p.active order by v.id desc limit 12""", p, map);
+    }
 }

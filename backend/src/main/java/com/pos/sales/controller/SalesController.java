@@ -126,6 +126,13 @@ public class SalesController {
         return query.tillCatalog();
     }
 
+    @Operation(summary = "Best sellers of my branch (30 days) for the till's quick picks")
+    @GetMapping("/sales/till/quick-items")
+    @RequirePermission("sales.invoices.write")
+    public java.util.List<SalesQueryService.QuickItem> quickItems() {
+        return query.quickItems();
+    }
+
     @Operation(summary = "A customer's loyalty points and their history")
     @GetMapping("/sales/customers/{id}/loyalty")
     @RequirePermission("party.customers.read")
