@@ -1,5 +1,10 @@
 import {
   BookOpen,
+  BarChart3,
+  ChartPie,
+  HandHeart,
+  PackageSearch,
+  Wallet,
   Clock,
   ReceiptText,
   ShoppingCart,
@@ -103,6 +108,17 @@ export const navGroups: NavGroup[] = [
       { key: 'customers', label: 'Customers', icon: UsersRound, to: '/customers', permission: 'party.customers.read' },
       { key: 'suppliers', label: 'Suppliers', icon: Truck, to: '/suppliers', permission: 'party.suppliers.read' },
       { key: 'salesmen', label: 'Salesmen', icon: UserRoundCheck, to: '/salesmen', permission: 'party.salesmen.read' },
+    ],
+  },
+  {
+    key: 'reports',
+    label: 'Reports',
+    items: [
+      { key: 'report-sales', label: 'Sales report', icon: BarChart3, to: '/reports/sales', permission: 'reports.sales.read' },
+      { key: 'report-pnl', label: 'Profit & loss', icon: ChartPie, to: '/reports/profit-and-loss', permission: 'accounting.reports.read' },
+      { key: 'report-bs', label: 'Balance sheet', icon: Wallet, to: '/reports/balance-sheet', permission: 'accounting.reports.read' },
+      { key: 'report-stock', label: 'Stock report', icon: PackageSearch, to: '/reports/stock', permission: 'reports.stock.read' },
+      { key: 'report-owing', label: 'Customers who owe', icon: HandHeart, to: '/reports/customers-owing', permission: 'reports.sales.read' },
     ],
   },
   {

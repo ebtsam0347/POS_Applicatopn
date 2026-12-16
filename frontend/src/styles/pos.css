@@ -27,6 +27,14 @@
   body[data-print='receipt'] .receipt-sheet,
   body[data-print='receipt'] .receipt-sheet * { visibility: visible; }
   body[data-print='receipt'] .receipt-sheet { display: block; position: absolute; left: 0; top: 0; page: receipt; }
+  /* Accounting statements (profit & loss, balance sheet) on A4 */
+  body[data-print='statement'] .statement-sheet,
+  body[data-print='statement'] .statement-sheet * { visibility: visible; }
+  body[data-print='statement'] .statement-sheet {
+    position: absolute; left: 0; top: 0; width: 100%; max-width: none !important; border: 0; box-shadow: none;
+    color: #000; background: #fff;
+  }
+  body[data-print='statement'] .statement-sheet a { color: #000 !important; }
   .no-print { display: none; }
 }
 

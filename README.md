@@ -169,3 +169,15 @@ Run all backend tests with `dev-test.bat` (Docker Desktop must be running).
   cashiers need a manager's approval. Stock goes back and the journal entry is reversed.
 - **Take payment**: customers who bought on account pay towards it at the till (cash counts in the drawer).
 - **Hold (F4) / Held**: park a bill while serving another customer and recall it later (kept on this computer).
+
+## Reports (phase 6)
+
+Sidebar → **Reports**. Nothing is stored for reports; every figure is worked out from bills, returns and the journal when the page opens.
+
+- **Sales report** (`reports.sales.read`) — `/reports/sales?from&to`: net sales (bills less returns), gross profit and margin, average bill, returns and voids; net sales by day (or by hour for one day), busy hours, payment methods, top items, categories, salesmen with commission, cashiers with cash short/over. Voided bills count nowhere.
+- **Profit & loss** (`accounting.reports.read`) — `/reports/profit-and-loss?from&to[&branchId]`: from the posted journal. Sales = income accounts except 4300 (returns and discounts show as negatives), cost of sales = accounts under 5000, other income = under 4300, expenses = the rest. Gross profit and net profit underneath.
+- **Balance sheet** (`accounting.reports.read`) — `/reports/balance-sheet?asOf[&branchId]`: assets, liabilities, equity, with profit not yet closed into retained earnings shown under equity. It must balance; a red tag means a bug.
+- **Stock report** (`reports.stock.read`) — stock at cost and at selling price by category, and items not sold for N days.
+- **Customers who owe** (`reports.sales.read`) — balances of the customer receivable account per customer, with credit limit, last bill and last payment.
+
+`branchId=0` means all branches and needs `branches.all`. Every page exports to CSV; the two statements also print on A4.

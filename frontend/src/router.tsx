@@ -41,6 +41,10 @@ import { SupplierBalancesPage } from './pages/inventory/SupplierBalancesPage';
 import { TillPage } from './pages/sales/TillPage';
 import { InvoicesPage } from './pages/sales/InvoicesPage';
 import { ShiftsPage } from './pages/sales/ShiftsPage';
+import { SalesReportPage } from './pages/reports/SalesReportPage';
+import { StatementPage } from './pages/reports/StatementPage';
+import { StockReportPage } from './pages/reports/StockReportPage';
+import { CustomersOwingPage } from './pages/reports/CustomersOwingPage';
 
 export type RouterContext = { auth: AuthState };
 
@@ -181,6 +185,12 @@ const supplierBalancesRoute = inv('/suppliers/balances', 'party.suppliers.read',
 const invoicesRoute = inv('/sales/invoices', 'sales.invoices.read', InvoicesPage);
 const shiftsRoute = inv('/sales/shifts', 'sales.shifts.write', ShiftsPage);
 
+const salesReportRoute = inv('/reports/sales', 'reports.sales.read', SalesReportPage);
+const pnlRoute = inv('/reports/profit-and-loss', 'accounting.reports.read', () => <StatementPage key="pnl" kind="pnl" />);
+const balanceSheetRoute = inv('/reports/balance-sheet', 'accounting.reports.read', () => <StatementPage key="bs" kind="bs" />);
+const stockReportRoute = inv('/reports/stock', 'reports.stock.read', StockReportPage);
+const owingRoute = inv('/reports/customers-owing', 'reports.sales.read', CustomersOwingPage);
+
 /** The till is full screen (no sidebar) but has the same sign-in and permission guards. */
 const tillRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -200,6 +210,7 @@ const routeTree = rootRoute.addChildren([
   appRoute.addChildren([
     dashboardRoute, accountRoute, usersRoute, rolesRoute, branchesRoute, settingsRoute, auditRoute,
     productsRoute, labelsRoute, importRoute, categoriesRoute, customersRoute, suppliersRoute, salesmenRoute,
+    salesReportRoute, pnlRoute, balanceSheetRoute, stockReportRoute, owingRoute,
     chartRoute, journalRoute, voucherRoute, ledgerRoute, trialBalanceRoute, periodsRoute, paymentMethodsRoute,
     stockRoute, purchasesRoute, newPurchaseRoute, returnsRoute, newReturnRoute, adjustmentsRoute, newAdjustmentRoute,
     countsRoute, supplierPaymentsRoute, supplierBalancesRoute, invoicesRoute, shiftsRoute,
