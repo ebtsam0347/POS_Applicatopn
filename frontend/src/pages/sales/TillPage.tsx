@@ -61,7 +61,7 @@ export function TillPage() {
     return <Alert type="error" showIcon title={errorMessage(till.error)} style={{ margin: 24 }} />;
   }
   return (
-    <div style={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', background: token.colorBgLayout, color: token.colorText }}>
+    <div className="till-screen" style={{ background: token.colorBgLayout, color: token.colorText }}>
       <TillBody till={till.data} userName={user?.fullName ?? ''} role={user ? primaryRoleLabel(user.roles) : ''}
         refresh={() => void qc.invalidateQueries({ queryKey: ['till'] })} />
       <IdleLock />
@@ -99,18 +99,22 @@ function TillHeader({ till, userName, role, onShift }: { till: Till; userName: s
   const canReceive = useCan('sales.receipts.write');
   return (
     <header style={{
-      display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: '10px 20px', minHeight: 60,
+      display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: '10px 20px', minHeight: 60, flexShrink: 0,
       background: 'var(--app-topbar-bg)', borderBottom: '1px solid var(--app-topbar-border)', color: 'var(--app-topbar-text)',
     }}>
       <Tooltip title="Back office">
         <Link to="/" aria-label="Back office" style={{ color: 'inherit', display: 'inline-flex' }}><ArrowLeft size={18} /></Link>
       </Tooltip>
       <span aria-hidden style={{
-        width: 34, height: 34, borderRadius: 8, display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 13,
-        background: 'var(--app-sidebar-bg)', color: 'var(--app-sidebar-icon-active)',
-      }}>UG</span>
-      <Typography.Text strong style={{ fontSize: 16 }}>{till.shop.name} · Till</Typography.Text>
-      <span style={{ fontSize: 13, padding: '5px 10px', borderRadius: 999, background: token.colorFillTertiary }}>{till.branchName}</span>
+        width: 32, height: 32, borderRadius: 8, display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 12,
+        letterSpacing: '0.02em', color: 'var(--app-on-accent-fg)',
+        background: 'linear-gradient(135deg, var(--app-accent-grad-from), var(--app-accent-grad-to))',
+      }}>{initialsFrom(till.shop.name || 'Shop')}</span>
+      <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2, userSelect: 'none' }}>
+        <span style={{ fontSize: 15, fontWeight: 600, color: token.colorTextHeading }}>{till.shop.name}</span>
+        <span style={{ fontSize: 12, color: 'var(--app-topbar-text-muted)' }}>Till · {till.branchName}</span>
+      </span>
+      <span aria-hidden style={{ width: 1, height: 24, background: 'var(--app-topbar-border)', margin: '0 4px' }} />
       {till.shift && (
         <span style={{ fontSize: 13, color: 'var(--app-topbar-text-muted)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <Clock size={14} /> Shift {till.shift.shiftNo} · since {dayjs(till.shift.openedAt).format('h:mm A')}
@@ -383,13 +387,13 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
   const card = { background: token.colorBgContainer, border: `1px solid ${token.colorBorderSecondary}`, borderRadius: 12 } as const;
 
   return (
-    <main style={{ flex: 1, display: 'flex', flexWrap: 'wrap', gap: 16, padding: '16px 20px', alignItems: 'stretch' }}>
+    <main className="till-main">
       {/* ---------------- left: scan + cart */}
-      <section style={{ flex: '999 1 620px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <section style={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <ScanBox onPick={add} inputRef={scanRef} />
-        <div style={{ ...card, flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 360 }}>
+        <div style={{ ...card, flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 320 }}>
           {lines.length > 0 && <CartHeader />}
-          <div style={{ flex: 1, overflowY: 'auto', background: lines.length ? undefined : token.colorFillQuaternary }}>
+          <div style={{ flex: 1, overflowY: 'auto' }}>
             {lines.length === 0 ? (
               <EmptyBill onPick={add} savedNote={done && (
                 <Flex align="center" gap={12} wrap style={{ padding: '12px 14px', borderRadius: 10,
@@ -411,7 +415,7 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
                 onRemove={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} />
             ))}
           </div>
-          <Flex wrap gap={10} style={{ padding: '12px 20px', borderTop: `1px solid ${token.colorBorderSecondary}`, background: token.colorFillQuaternary }}>
+          <Flex wrap gap={8} align="center" style={{ padding: '10px 16px', borderTop: `1px solid ${token.colorBorderSecondary}` }}>
             <HoldButtons held={held} canHold={lines.length > 0} onHold={hold} onRecall={recall} />
             <DiscountButton label="Bill discount" value={billDisc} onChange={setBillDisc} max={afterLines} disabled={!lines.length} />
             <div style={{ flex: 1 }} />
@@ -420,14 +424,15 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
                 {lines.length} item{lines.length === 1 ? '' : 's'}, {pieces} piece{pieces === 1 ? '' : 's'}
               </span>
             )}
-            <Button danger disabled={!lines.length} onClick={reset}>Clear <KbdHint keys="Esc" style={{ marginLeft: 6 }} /></Button>
+            <Button type="text" danger disabled={!lines.length} onClick={reset}>Clear bill <KbdHint keys="Esc" style={{ marginLeft: 6 }} /></Button>
           </Flex>
         </div>
       </section>
 
       {/* ---------------- right: customer, totals, payment */}
-      <aside style={{ flex: '1 1 380px', maxWidth: 440, display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={{ ...card, padding: '12px 14px', display: 'grid', gridTemplateColumns: '3fr 2fr', gap: 10 }}>
+      <aside className="till-side" style={{ ...card, background: token.colorBgElevated }}>
+        <div className="till-side-scroll">
+        <div style={{ padding: '14px 16px', display: 'grid', gridTemplateColumns: '3fr 2fr', gap: 10, borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
           <div>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>Customer</Typography.Text>
             <CustomerPicker value={customer} onChange={(c) => { setCustomer(c); setRedeem(null); }} canAdd={canAddCustomer} />
@@ -461,9 +466,9 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
           ...(roundOff !== 0 ? [{ label: 'Rounding', value: `${roundOff > 0 ? '+' : '−'}${rupees(Math.abs(roundOff))}` }] : []),
         ]} />
 
-        <div style={{ ...card, padding: 16, display: 'flex', flexDirection: 'column', gap: 12, flex: 1 }}>
+        <div style={{ padding: '14px 16px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <Flex justify="space-between" align="center">
-            <span style={{ fontSize: 15, fontWeight: 600 }}>Payment</span>
+            <span style={{ fontSize: 13, fontWeight: 600, color: token.colorTextSecondary }}>Payment</span>
             <Segmented size="small" value={mode} onChange={(v) => {
               setMode(v as 'single' | 'split');
               if (v === 'split' && split.length === 0) setSplit([{ code: till.paymentMethods[0]?.code ?? 'CASH', amount: total || null }]);
@@ -486,10 +491,11 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
                       ))}
                     </div>
                   )}
-                  <Flex justify="space-between" align="center" style={{ padding: '10px 12px', borderRadius: 10,
-                    background: change > 0 ? token.colorSuccessBg : token.colorFillQuaternary }}>
-                    <span style={{ color: token.colorTextSecondary }}>Change to give back</span>
-                    <strong className="money" style={{ fontSize: 22, color: change > 0 ? token.colorSuccess : token.colorTextTertiary }}>{rupees(change)}</strong>
+                  <Flex justify="space-between" align="center" style={{ padding: '10px 12px', borderRadius: 8,
+                    border: `1px dashed ${change > 0 ? token.colorSuccessBorder : token.colorBorder}`,
+                    background: change > 0 ? token.colorSuccessBg : 'transparent' }}>
+                    <span style={{ fontSize: 13, color: token.colorTextSecondary }}>Change to give back</span>
+                    <strong className="money" style={{ fontSize: 20, color: change > 0 ? token.colorSuccessText : token.colorTextQuaternary }}>{rupees(change)}</strong>
                   </Flex>
                 </>
               ) : kind === 'STORE_CREDIT' ? (
@@ -517,10 +523,12 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
           )}
 
           {error && <Alert type="error" showIcon title={error} closable onClose={() => setError(null)} />}
-          <div style={{ flex: 1 }} />
-          <Button type="primary" size="large" disabled={!!payProblem} loading={busy} onClick={() => void pay()}
-            style={{ height: 64, fontSize: 19, fontWeight: 700, borderRadius: 12 }}>
-            {payProblem ?? <>Pay {rupees(total)} <span style={{ opacity: 0.7, fontSize: 13, marginLeft: 8 }}>F8</span></>}
+        </div>
+        </div>
+        <div style={{ padding: 12, borderTop: `1px solid ${token.colorBorderSecondary}`, flexShrink: 0 }}>
+          <Button type="primary" size="large" block disabled={!!payProblem} loading={busy} onClick={() => void pay()}
+            style={{ height: 54, fontSize: 17, fontWeight: 600, borderRadius: 10 }}>
+            {payProblem ?? <>Pay {rupees(total)} <span style={{ opacity: 0.65, fontSize: 12, marginLeft: 8, fontWeight: 500 }}>F8</span></>}
           </Button>
         </div>
       </aside>
@@ -594,11 +602,11 @@ function ScanBox({ onPick, inputRef }: { onPick: (v: VariantLookup) => void; inp
     }
   };
   return (
-    <div style={{
-      display: 'flex', alignItems: 'center', gap: 12, height: 58, padding: '0 16px', borderRadius: 12,
-      background: token.colorBgContainer, border: `2px solid ${token.colorPrimary}`,
+    <div className="till-scan" style={{
+      display: 'flex', alignItems: 'center', gap: 12, height: 52, padding: '0 14px 0 16px', borderRadius: 12, flexShrink: 0,
+      background: token.colorBgElevated, border: `1px solid ${token.colorBorder}`,
     }}>
-      <Barcode size={22} color={token.colorPrimary} />
+      <Barcode size={20} color={token.colorTextTertiary} />
       <AutoComplete
         ref={inputRef as never}
         autoFocus value={text} onChange={setText} variant="borderless" style={{ flex: 1, fontSize: 16 }}

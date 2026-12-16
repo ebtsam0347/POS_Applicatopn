@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Flex, Skeleton, theme } from 'antd';
 import { useQuery } from '@tanstack/react-query';
-import { Banknote, BookUser, CreditCard, Landmark, Smartphone, Ticket, type LucideIcon } from 'lucide-react';
+import { Banknote, BookUser, Check, CreditCard, Landmark, Smartphone, Ticket, type LucideIcon } from 'lucide-react';
 import { http } from '@/lib/http';
 import { shortAmount } from '@/lib/format';
 import { KbdHint } from '@/components/KbdHint';
@@ -30,7 +30,7 @@ export function EmptyBill({ onPick, savedNote }: { onPick: (v: VariantLookup) =>
       {(quick.isLoading || items.length > 0) && (
         <div>
           <Flex justify="space-between" align="baseline" style={{ marginBottom: 10 }}>
-            <span style={{ fontSize: 15, fontWeight: 600, color: token.colorTextHeading }}>
+            <span style={{ fontSize: 14, fontWeight: 600, color: token.colorTextHeading }}>
               {anySold ? 'Selling most this month' : 'In stock'}
             </span>
             <span style={{ fontSize: 12, color: token.colorTextTertiary }}>Tap to add, or scan</span>
@@ -57,21 +57,25 @@ function QuickTile({ q, onPick }: { q: QuickItem; onPick: (v: VariantLookup) => 
   const { token } = theme.useToken();
   const out = q.stock <= 0;
   const low = !out && q.stock <= 3;
+  const dot = out ? token.colorError : low ? token.colorWarning : token.colorSuccess;
   return (
     <button type="button" className="till-tile till-press" onClick={() => onPick(q.item)}
       style={{
-        all: 'unset', boxSizing: 'border-box', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 6,
-        padding: '12px 12px 10px', borderRadius: 10, minHeight: 104,
-        background: token.colorBgContainer, border: `1px solid ${token.colorBorderSecondary}`,
-        borderLeft: `3px solid ${out ? token.colorError : low ? token.colorWarning : token.colorPrimary}`,
+        all: 'unset', boxSizing: 'border-box', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 4,
+        padding: '12px 14px', borderRadius: 10, minHeight: 96,
+        background: token.colorBgElevated, border: `1px solid ${token.colorBorderSecondary}`,
       }}>
-      <span style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.25, color: token.colorText,
+      <span style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.3, color: token.colorText,
         display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{q.item.productName}</span>
-      <span style={{ fontSize: 12, color: token.colorTextSecondary }}>{optionsLabel(q.item) || q.item.sku}</span>
-      <Flex justify="space-between" align="baseline" style={{ marginTop: 'auto' }}>
-        <span className="money" style={{ fontSize: 15, fontWeight: 700, color: token.colorTextHeading }}>{shortAmount(q.item.price)}</span>
-        <span style={{ fontSize: 12, color: out ? token.colorError : low ? token.colorWarningText : token.colorTextTertiary }}>
-          {out ? 'None left' : `${q.stock} left`}
+      <span style={{ fontSize: 12, color: token.colorTextTertiary }}>{optionsLabel(q.item) || q.item.sku}</span>
+      <Flex justify="space-between" align="center" style={{ marginTop: 'auto', paddingTop: 6 }}>
+        <span className="money" style={{ fontSize: 15, fontWeight: 600, color: token.colorTextHeading }}>
+          <span style={{ fontSize: 11, fontWeight: 500, color: token.colorTextTertiary, marginRight: 3 }}>Rs</span>{shortAmount(q.item.price)}
+        </span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5,
+          color: out ? token.colorErrorText : low ? token.colorWarningText : token.colorTextTertiary }}>
+          <span aria-hidden style={{ width: 6, height: 6, borderRadius: 999, background: dot }} />
+          {out ? 'Out of stock' : `${q.stock} in stock`}
         </span>
       </Flex>
     </button>
@@ -79,31 +83,35 @@ function QuickTile({ q, onPick }: { q: QuickItem; onPick: (v: VariantLookup) => 
 }
 
 /**
- * The customer-facing figure: what to pay, set large on the dark panel the way a
- * shop's pole display shows it, with the working above it in small type.
+ * The figure the customer pays, set large in the page's own ink, with the working
+ * (full price, discount, points, rounding) in small type above it.
  */
 export function TotalDisplay({ total, rows, pieces }: { total: number; rows: { label: string; value: string; good?: boolean }[]; pieces: number }) {
+  const { token } = theme.useToken();
+  const shown = rows.filter((r) => r.label !== 'Items at full price' || rows.length > 1);
   return (
-    <div style={{
-      borderRadius: 14, padding: '18px 20px 16px', background: 'var(--app-sidebar-bg)', color: 'var(--app-sidebar-text)',
-      boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.06)',
-    }}>
-      <Flex vertical gap={4} style={{ fontSize: 13, color: 'var(--app-sidebar-text-muted)' }}>
-        {rows.map((r) => (
-          <Flex key={r.label} justify="space-between">
-            <span>{r.label}</span>
-            <span className="money" style={{ color: r.good ? '#7ee2a8' : undefined }}>{r.value}</span>
-          </Flex>
-        ))}
-      </Flex>
-      <div style={{ height: 1, background: 'rgba(255,255,255,0.10)', margin: '12px 0 10px' }} />
-      <Flex justify="space-between" align="flex-end">
-        <span style={{ fontSize: 13, color: 'var(--app-sidebar-text-muted)', paddingBottom: 8 }}>
-          To pay{pieces ? ` for ${pieces} piece${pieces === 1 ? '' : 's'}` : ''}
-        </span>
-        <span className="money" style={{ fontSize: 44, lineHeight: 1, fontWeight: 700, letterSpacing: '-0.02em',
-          fontVariantNumeric: 'tabular-nums', color: 'var(--app-sidebar-icon-active, #fff)' }}>
-          <span style={{ fontSize: 20, fontWeight: 600, marginRight: 6, opacity: 0.7 }}>Rs</span>{shortAmount(total)}
+    <div style={{ padding: '16px 16px 14px', borderBottom: `1px solid ${token.colorBorderSecondary}`,
+      background: `linear-gradient(180deg, ${token.colorBgLayout}, ${token.colorBgElevated})` }}>
+      {shown.length > 0 && (
+        <Flex vertical gap={4} style={{ fontSize: 13, color: token.colorTextSecondary, marginBottom: 10 }}>
+          {shown.map((r) => (
+            <Flex key={r.label} justify="space-between">
+              <span>{r.label}</span>
+              <span className="money" style={{ color: r.good ? token.colorSuccessText : undefined }}>{r.value}</span>
+            </Flex>
+          ))}
+        </Flex>
+      )}
+      <Flex justify="space-between" align="flex-end" gap={12}>
+        <Flex vertical gap={2} style={{ paddingBottom: 6 }}>
+          <span style={{ fontSize: 13, fontWeight: 600, color: token.colorTextHeading }}>Total</span>
+          <span style={{ fontSize: 12, color: token.colorTextTertiary }}>
+            {pieces ? `${pieces} piece${pieces === 1 ? '' : 's'}` : 'No items yet'}
+          </span>
+        </Flex>
+        <span className="money" style={{ fontSize: 40, lineHeight: 1, fontWeight: 700, letterSpacing: '-0.025em',
+          color: total > 0 ? token.colorTextHeading : token.colorTextQuaternary }}>
+          <span style={{ fontSize: 16, fontWeight: 500, marginRight: 6, color: token.colorTextTertiary, letterSpacing: 0 }}>Rs</span>{shortAmount(total)}
         </span>
       </Flex>
     </div>
@@ -114,36 +122,33 @@ const ICON: Record<string, LucideIcon> = {
   CASH: Banknote, CARD: CreditCard, WALLET: Smartphone, BANK: Landmark, CREDIT: BookUser, STORE_CREDIT: Ticket,
 };
 
-/** Cash first and largest (most bills); the other ways to pay in a compact grid below. */
+/** Every way to pay as an even grid of quiet buttons; cash comes first, the chosen one is outlined. */
 export function MethodPicker({ methods, value, onChange }: { methods: PaymentMethodRef[]; value: string; onChange: (code: string) => void }) {
   const { token } = theme.useToken();
-  const cash = methods.find((m) => m.kind === 'CASH');
-  const others = methods.filter((m) => m !== cash);
-  const tile = (m: PaymentMethodRef, big: boolean) => {
-    const Icon = ICON[m.kind] ?? CreditCard;
-    const on = value === m.code;
-    return (
-      <button key={m.code} type="button" className="till-press" onClick={() => onChange(m.code)} aria-pressed={on}
-        style={{
-          all: 'unset', boxSizing: 'border-box', cursor: 'pointer', display: 'flex', alignItems: 'center',
-          justifyContent: big ? 'flex-start' : 'center', gap: big ? 12 : 6, flexDirection: big ? 'row' : 'column',
-          height: big ? 54 : 58, padding: big ? '0 16px' : '6px 4px', borderRadius: 10, textAlign: 'center',
-          fontSize: big ? 16 : 12, fontWeight: 600,
-          background: on ? token.colorPrimaryBg : token.colorBgContainer,
-          color: on ? token.colorPrimaryText : token.colorText,
-          border: `${on ? 2 : 1}px solid ${on ? token.colorPrimary : token.colorBorder}`,
-        }}>
-        <Icon size={big ? 22 : 18} strokeWidth={1.75} />
-        <span style={{ lineHeight: 1.15 }}>{m.kind === 'STORE_CREDIT' ? 'Credit note' : m.name}</span>
-      </button>
-    );
-  };
+  const ordered = [...methods].sort((a, b) => Number(b.kind === 'CASH') - Number(a.kind === 'CASH'));
   return (
-    <Flex vertical gap={8}>
-      {cash && tile(cash, true)}
-      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(others.length, 3)}, minmax(0, 1fr))`, gap: 8 }}>
-        {others.map((m) => tile(m, false))}
-      </div>
-    </Flex>
+    <div role="radiogroup" aria-label="Way to pay" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
+      {ordered.map((m) => {
+        const Icon = ICON[m.kind] ?? CreditCard;
+        const on = value === m.code;
+        return (
+          <button key={m.code} type="button" role="radio" aria-checked={on} className="till-press till-method" onClick={() => onChange(m.code)}
+            style={{
+              all: 'unset', boxSizing: 'border-box', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 10,
+              height: 42, padding: '0 12px', borderRadius: 8, fontSize: 13, fontWeight: on ? 600 : 500,
+              background: on ? token.colorBgElevated : token.colorBgContainer,
+              color: on ? token.colorPrimary : token.colorText,
+              border: `1px solid ${on ? token.colorPrimary : token.colorBorderSecondary}`,
+              boxShadow: on ? `0 0 0 3px var(--app-accent-glow)` : undefined,
+            }}>
+            <Icon size={17} strokeWidth={1.75} color={on ? token.colorPrimary : token.colorTextTertiary} />
+            <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {m.kind === 'STORE_CREDIT' ? 'Credit note' : m.name}
+            </span>
+            {on && <Check size={15} strokeWidth={2.25} />}
+          </button>
+        );
+      })}
+    </div>
   );
 }

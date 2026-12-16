@@ -58,3 +58,24 @@
 .till-tile:hover { border-color: var(--ant-color-primary-border-hover); }
 .till-tile:active { transform: scale(0.98); }
 @media (prefers-reduced-motion: reduce) { .till-tile { transition: none; } .till-tile:active { transform: none; } }
+
+/* Till layout: on a shop screen everything fits one view; the side panel scrolls inside and Pay stays put */
+.till-screen { min-height: 100dvh; display: flex; flex-direction: column; }
+.till-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px 20px; }
+.till-side { display: flex; flex-direction: column; overflow: hidden; }
+.till-side-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+@media (min-width: 1024px) {
+  .till-main { grid-template-columns: minmax(0, 1fr) minmax(360px, 400px); }
+}
+@media (min-width: 1024px) and (min-height: 600px) {
+  .till-screen { height: 100dvh; overflow: hidden; }
+}
+.till-scan { transition: border-color .12s ease, box-shadow .12s ease; }
+.till-scan:focus-within { border-color: var(--ant-color-primary) !important; box-shadow: 0 0 0 3px var(--app-accent-glow); }
+.till-tile:hover { box-shadow: 0 2px 8px rgba(26, 23, 20, 0.06); }
+.till-method { transition: border-color .12s ease, box-shadow .12s ease; }
+.till-method:hover { border-color: var(--ant-color-primary-border-hover) !important; }
+@media (prefers-reduced-motion: reduce) { .till-scan, .till-method { transition: none; } }
+.till-scan .ant-select, .till-scan .ant-select-selector, .till-scan .ant-select-content, .till-scan input {
+  border-color: transparent !important; box-shadow: none !important; background: transparent !important; outline: none;
+}
