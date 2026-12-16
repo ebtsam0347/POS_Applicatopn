@@ -48,6 +48,8 @@ import { CustomersOwingPage } from './pages/reports/CustomersOwingPage';
 import { OpeningBalancesPage } from './pages/setup/OpeningBalancesPage';
 import { YearEndPage } from './pages/setup/YearEndPage';
 import { GoLivePage } from './pages/setup/GoLivePage';
+import { OnlineOrdersPage } from './pages/online/OnlineOrdersPage';
+import { ShopifySyncPage } from './pages/online/ShopifySyncPage';
 
 export type RouterContext = { auth: AuthState };
 
@@ -198,6 +200,9 @@ const openingRoute = inv('/setup/opening', 'accounting.opening.write', OpeningBa
 const yearEndRoute = inv('/accounts/year-end', 'accounting.reports.read', YearEndPage);
 const goLiveRoute = inv('/setup/go-live', 'settings.write', GoLivePage);
 
+const onlineOrdersRoute = inv('/online/orders', 'online.orders.read', OnlineOrdersPage);
+const shopifySyncRoute = inv('/online/sync', 'online.sync.manage', ShopifySyncPage);
+
 /** The till is full screen (no sidebar) but has the same sign-in and permission guards. */
 const tillRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -217,7 +222,7 @@ const routeTree = rootRoute.addChildren([
   appRoute.addChildren([
     dashboardRoute, accountRoute, usersRoute, rolesRoute, branchesRoute, settingsRoute, auditRoute,
     productsRoute, labelsRoute, importRoute, categoriesRoute, customersRoute, suppliersRoute, salesmenRoute,
-    salesReportRoute, pnlRoute, balanceSheetRoute, stockReportRoute, owingRoute, openingRoute, yearEndRoute, goLiveRoute,
+    salesReportRoute, pnlRoute, balanceSheetRoute, stockReportRoute, owingRoute, openingRoute, yearEndRoute, goLiveRoute, onlineOrdersRoute, shopifySyncRoute,
     chartRoute, journalRoute, voucherRoute, ledgerRoute, trialBalanceRoute, periodsRoute, paymentMethodsRoute,
     stockRoute, purchasesRoute, newPurchaseRoute, returnsRoute, newReturnRoute, adjustmentsRoute, newAdjustmentRoute,
     countsRoute, supplierPaymentsRoute, supplierBalancesRoute, invoicesRoute, shiftsRoute,

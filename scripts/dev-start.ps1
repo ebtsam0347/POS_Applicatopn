@@ -73,6 +73,16 @@ if (-not $ok) { S 'FAIL: database did not start'; exit 1 }
 $jar = Get-ChildItem (Join-Path $root 'backend\target') -Filter 'pos-*.jar' | Where-Object { $_.Name -notlike '*original*' } | Select-Object -First 1
 $env:DB_HOST = '127.0.0.1'; $env:DB_PORT = '55432'; $env:DB_PASSWORD = 'pos'; $env:SERVER_PORT = '18090'
 $env:POS_COOKIE_SECURE = 'false'; $env:POS_BOOTSTRAP_ADMIN_PASSWORD = 'FirstStart2026'
+# Shopify connection from .env, if it has one (the token never goes into git).
+$dotenv = Join-Path $root '.env'
+if (Test-Path $dotenv) {
+  foreach ($line in Get-Content $dotenv) {
+    if ($line -match '^\s*(POS_SHOPIFY_[A-Z_]+)\s*=\s*(.*)$' -and $Matches[2].Trim()) {
+      Set-Item -Path "env:$($Matches[1])" -Value $Matches[2].Trim()
+      S "loaded $($Matches[1]) from .env"
+    }
+  }
+}
 $proc = Start-Process -PassThru -FilePath "$jdk\bin\java.exe" -ArgumentList '-jar', "`"$($jar.FullName)`"" -WorkingDirectory (Join-Path $root 'backend') -RedirectStandardOutput (Join-Path $logs 'backend.log') -RedirectStandardError (Join-Path $logs 'backend-err.log') -WindowStyle Minimized
 $up = $false
 $blog = Join-Path $logs 'backend.log'

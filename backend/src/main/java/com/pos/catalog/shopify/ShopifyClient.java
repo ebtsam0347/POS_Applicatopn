@@ -40,17 +40,36 @@ public class ShopifyClient {
         this.http = RestClient.builder().requestFactory(rf).build();
     }
 
+    public boolean configured() {
+        return props.configured();
+    }
+
+    /** Runs one GraphQL query or mutation and returns its "data" (throttling is retried). */
     @SuppressWarnings("unchecked")
-    public List<Map<String, Object>> fetchAllProducts() {
+    public Map<String, Object> graphql(String query, Map<String, Object> variables) {
+        Map<String, Object> body = call(url(), query, variables == null ? Map.of() : variables);
+        Object data = body.get("data");
+        if (!(data instanceof Map)) {
+            throw ApiException.unprocessable("SHOPIFY_EMPTY", "Shopify sent no data.");
+        }
+        return (Map<String, Object>) data;
+    }
+
+    private String url() {
         if (!props.configured()) {
             throw ApiException.unprocessable("SHOPIFY_NOT_CONFIGURED",
                     "Shopify isn't connected. Set POS_SHOPIFY_SHOP_DOMAIN and POS_SHOPIFY_ACCESS_TOKEN.");
         }
-        String url = "https://" + props.shopDomain().trim() + "/admin/api/" + props.apiVersion() + "/graphql.json";
+        return "https://" + props.shopDomain().trim() + "/admin/api/" + props.apiVersion() + "/graphql.json";
+    }
+
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> fetchAllProducts() {
+        String url = url();
         List<Map<String, Object>> all = new ArrayList<>();
         String cursor = null;
         for (int page = 0; page < 1000; page++) {
-            Map<String, Object> body = call(url, cursor);
+            Map<String, Object> body = call(url, QUERY, cursor == null ? Map.of() : Map.of("cursor", cursor));
             Map<String, Object> products = (Map<String, Object>) ((Map<String, Object>) body.get("data")).get("products");
             all.addAll((List<Map<String, Object>>) products.get("nodes"));
             Map<String, Object> info = (Map<String, Object>) products.get("pageInfo");
@@ -63,14 +82,14 @@ public class ShopifyClient {
     }
 
     @SuppressWarnings("unchecked")
-    private Map<String, Object> call(String url, String cursor) {
+    private Map<String, Object> call(String url, String query, Map<String, Object> variables) {
         for (int attempt = 1; ; attempt++) {
             Map<String, Object> body;
             try {
                 body = http.post().uri(url)
                         .header("X-Shopify-Access-Token", props.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .body(Map.of("query", QUERY, "variables", cursor == null ? Map.of() : Map.of("cursor", cursor)))
+                        .body(Map.of("query", query, "variables", variables))
                         .retrieve()
                         .body(Map.class);
             } catch (RestClientException e) {

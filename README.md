@@ -188,3 +188,19 @@ Sidebar → **Reports**. Nothing is stored for reports; every figure is worked o
 2. **Opening stock**: count the shop and enter it under Stock → Adjustments → new (kind *Opening*), so pieces and cost agree.
 3. **Accounts → Opening balances** (`accounting.opening.write`): cash, bank, wallets and other accounts; what you owe each supplier; what each customer owes. It posts one entry; the difference lands in *Opening balance equity*. Stock, receivables and payables can't be typed in as plain accounts here. When every opening figure is in, **Move to capital** empties Opening balance equity into Owner's capital.
 4. **Accounts → Year-end close** (`accounting.year-end.close`, admin by default): once a financial year has ended (start month in Shop settings, July by default), *Close year* posts one entry on the last day that empties income and expense accounts into Retained earnings and owner's drawings into capital, then locks every month of the year. Profit & loss for that year still shows its figures (closing entries are left out of it); the balance sheet shows the profit under Retained earnings. *Undo* reverses it after the year's last month is reopened.
+
+## Online store: Shopify sync (phase 8a)
+
+The POS is the master for stock. Turn it on under **Online store → Shopify sync** (`online.sync.manage`):
+
+1. In Shopify admin: Settings → Apps → Develop apps → create an app with Admin API scopes `read_products, read_inventory, write_inventory, read_orders, read_locations`; install it and copy the access token.
+2. Put `POS_SHOPIFY_SHOP_DOMAIN` and `POS_SHOPIFY_ACCESS_TOKEN` in `.env` (dev-start reads them from there too) and restart.
+3. Import products once (Products → Import → Shopify) so each POS variant knows its Shopify variant.
+4. On the sync page choose the Shopify location, switch the sync on and save.
+
+What runs (outbound calls only; the shop PC needs no public address):
+- **Stock push, every minute**: for every linked variant, shelf stock of the online branch less what open online orders hold, sent only when it changed. Full re-send at 03:40 every night, or with *Re-send all stock*.
+- **Order pull, every 2 minutes**: orders changed since the last pull. A new order is *To pack* and holds its stock. When Shopify marks it fulfilled it becomes a sale (`<BRANCH>-WEB-000001`): stock out at average cost; Dr Courier COD receivable (cash on delivery) or Payment gateway receivable (paid online), Dr Discounts allowed, Cr Sales, Cr Delivery charges income; Dr COGS / Cr Inventory. Cancelled before delivery frees the stock. Cancelled or fully refunded after delivery (refused at the door, returned) brings the stock back at its sale cost and turns the sale around through Sales returns.
+- Orders delivered before the sync was first switched on are ignored; open orders from the week before are picked up. A Shopify order id is stored once, so a repeated pull never makes a second sale. An order whose step failed (no stock, closed month, item not in the catalog) shows under *Needs a look* and is retried on the next pull.
+
+Coming in 8b: courier COD and gateway settlements, Shop vs Online in the reports.

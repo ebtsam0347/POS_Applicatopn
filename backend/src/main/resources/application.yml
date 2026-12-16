@@ -15,7 +15,7 @@ spring:
           time_zone: Asia/Karachi
   flyway:
     enabled: true
-    schemas: auth,core,catalog,party,accounting,inventory,sales
+    schemas: auth,core,catalog,party,accounting,inventory,sales,online
     locations: classpath:db/migration
 
   servlet:
@@ -74,8 +74,14 @@ pos:
       full-name: Owner
 
   shopify:
-    # Admin API access for the one-time product import (Shopify admin › Settings ›
-    # Apps › Develop apps: scope read_products). Leave empty to hide the import.
+    # Admin API access (Shopify admin › Settings › Apps › Develop apps). Scopes:
+    # read_products for the import; for the online sync also read_inventory,
+    # write_inventory, read_orders and read_locations. Leave empty to turn it off.
     shop-domain: ${POS_SHOPIFY_SHOP_DOMAIN:}
     access-token: ${POS_SHOPIFY_ACCESS_TOKEN:}
     api-version: 2025-10
+
+  online:
+    # Background jobs: stock push every minute, order pull every 2 minutes, full
+    # stock re-send at night. They do nothing until the sync is switched on.
+    scheduler-enabled: ${POS_ONLINE_SCHEDULER:true}

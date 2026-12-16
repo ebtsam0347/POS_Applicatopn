@@ -1,5 +1,7 @@
 import {
   BookOpen,
+  Globe,
+  RefreshCw,
   CalendarRange,
   Rocket,
   WalletCards,
@@ -79,6 +81,14 @@ export const navGroups: NavGroup[] = [
       { key: 'till', label: 'Till', icon: ShoppingCart, to: '/pos', permission: 'sales.invoices.write' },
       { key: 'bills', label: 'Bills', icon: ReceiptText, to: '/sales/invoices', permission: 'sales.invoices.read' },
       { key: 'shifts', label: 'Shifts', icon: Clock, to: '/sales/shifts', permission: 'sales.shifts.write' },
+    ],
+  },
+  {
+    key: 'online',
+    label: 'Online store',
+    items: [
+      { key: 'online-orders', label: 'Online orders', icon: Globe, to: '/online/orders', permission: 'online.orders.read' },
+      { key: 'shopify-sync', label: 'Shopify sync', icon: RefreshCw, to: '/online/sync', permission: 'online.sync.manage' },
     ],
   },
   {

@@ -36,6 +36,9 @@ public class SettingsService {
         RULES.put("sales.return-days", v -> intBetween(v, 0, 365));
         RULES.put("security.auto-lock-minutes", v -> intBetween(v, 1, 120));
         RULES.put("accounting.year-start-month", v -> intBetween(v, 1, 12));
+        RULES.put("online.sync-enabled", BOOL);
+        RULES.put("online.location-id", v -> v.isEmpty() || v.matches("gid://shopify/Location/\\d+"));
+        RULES.put("online.branch-id", v -> intBetween(v, 1, Integer.MAX_VALUE));
     }
 
     private final SettingRepository repo;

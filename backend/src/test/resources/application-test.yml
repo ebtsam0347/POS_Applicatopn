@@ -6,3 +6,5 @@ pos:
       max-attempts-per-ip: 10000
     bootstrap-admin:
       password: FirstStart2026
+  online:
+    scheduler-enabled: false
