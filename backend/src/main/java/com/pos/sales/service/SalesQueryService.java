@@ -203,42 +203,93 @@ public class SalesQueryService {
                         rs.getBigDecimal(9), rs.getBoolean(10)));
     }
 
-    /** An item for the till's quick picks, with what is on the shelf and how many sold lately. */
-    public record QuickItem(com.pos.catalog.dto.response.VariantLookupDto item, int stock, int sold) {}
+    /**
+     * An item for the till's quick picks, with what is on the shelf, how many sold lately,
+     * how many sizes/colours its product comes in, and the product's category.
+     */
+    public record QuickItem(com.pos.catalog.dto.response.VariantLookupDto item, int stock, int sold, int variants, String category) {}
+
+    /** A category the till can filter its quick picks by, with how many of its items are in stock here. */
+    public record TillCategory(long id, String name, int inStock) {}
+
+    private static final String QUICK_COLS = """
+            select v.id, p.id, p.article_code, p.name, v.size, v.colour, v.sku, v.barcode, v.price, v.active,
+                   coalesce(sl.qty, 0) as stock, coalesce(t.sold, 0) as sold,
+                   (select count(*) from catalog.variants vv where vv.product_id = p.id and vv.active) as variants,
+                   c.name as category
+            """;
+
+    private static final org.springframework.jdbc.core.RowMapper<QuickItem> QUICK_MAP = (rs, i) -> new QuickItem(
+            new com.pos.catalog.dto.response.VariantLookupDto(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4),
+                    rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8), rs.getBigDecimal(9), rs.getBoolean(10)),
+            rs.getInt(11), rs.getInt(12), rs.getInt(13), rs.getString(14));
 
     /**
-     * The 12 best sellers of the user's branch over the last 30 days; while nothing has
-     * sold yet, the newest items that are in stock.
+     * Without a category: the 12 best sellers of the user's branch over the last 30 days, or,
+     * while nothing has sold yet, the newest items in stock. With a category: one tile per
+     * product of that category (its variant with the most stock), best sellers first.
      */
     @Transactional(readOnly = true)
-    public List<QuickItem> quickItems() {
+    public List<QuickItem> quickItems(Long categoryId) {
         long branch = CurrentUserHolder.require().branchId();
-        MapSqlParameterSource p = new MapSqlParameterSource("b", branch);
-        String cols = """
-                select v.id, p.id, p.article_code, p.name, v.size, v.colour, v.sku, v.barcode, v.price, v.active,
-                       coalesce(sl.qty, 0) as stock, coalesce(t.sold, 0) as sold
-                """;
-        org.springframework.jdbc.core.RowMapper<QuickItem> map = (rs, i) -> new QuickItem(
-                new com.pos.catalog.dto.response.VariantLookupDto(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4),
-                        rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8), rs.getBigDecimal(9), rs.getBoolean(10)),
-                rs.getInt(11), rs.getInt(12));
-        List<QuickItem> top = jdbc.query("""
+        MapSqlParameterSource p = new MapSqlParameterSource("b", branch).addValue("c", categoryId);
+        String sold = """
                 with t as (
                     select l.variant_id, sum(l.qty) as sold from sales.invoice_lines l
                     join sales.invoices i on i.id = l.invoice_id
                     where i.branch_id = :b and i.status = 'POSTED' and i.invoice_date >= current_date - 30
-                    group by l.variant_id order by 2 desc limit 12)
-                """ + cols + """
+                    group by l.variant_id)
+                """;
+        if (categoryId != null) {
+            return jdbc.query(sold + """
+                    select * from (
+                    """ + QUICK_COLS + """
+                    , row_number() over (partition by p.id order by coalesce(sl.qty, 0) desc, v.id) as rn,
+                      sum(coalesce(t.sold, 0)) over (partition by p.id) as product_sold
+                    from catalog.variants v join catalog.products p on p.id = v.product_id
+                    left join catalog.categories c on c.id = p.category_id
+                    left join inventory.stock_levels sl on sl.variant_id = v.id and sl.branch_id = :b
+                    left join t on t.variant_id = v.id
+                    where v.active and p.active and p.category_id = :c) x
+                    where rn = 1 order by product_sold desc, stock desc, 1 desc limit 24""", p, QUICK_MAP);
+        }
+        List<QuickItem> top = jdbc.query(sold + QUICK_COLS + """
                 from t join catalog.variants v on v.id = t.variant_id join catalog.products p on p.id = v.product_id
+                left join catalog.categories c on c.id = p.category_id
                 left join inventory.stock_levels sl on sl.variant_id = v.id and sl.branch_id = :b
-                where v.active and p.active order by t.sold desc, v.id""", p, map);
+                where v.active and p.active order by t.sold desc, v.id limit 12""", p, QUICK_MAP);
         if (!top.isEmpty()) return top;
-        return jdbc.query("""
-                with t as (select null::bigint as variant_id, 0 as sold)
-                """ + cols + """
+        return jdbc.query(sold + QUICK_COLS + """
                 from catalog.variants v join catalog.products p on p.id = v.product_id
+                left join catalog.categories c on c.id = p.category_id
                 join inventory.stock_levels sl on sl.variant_id = v.id and sl.branch_id = :b and sl.qty > 0
+                left join t on t.variant_id = v.id
+                where v.active and p.active order by v.id desc limit 12""", p, QUICK_MAP);
+    }
+
+    /** Every size and colour of one product with this branch's stock, for the till's picker. */
+    @Transactional(readOnly = true)
+    public List<QuickItem> productVariants(long productId) {
+        long branch = CurrentUserHolder.require().branchId();
+        MapSqlParameterSource p = new MapSqlParameterSource("b", branch).addValue("p", productId);
+        return jdbc.query("with t as (select null::bigint as variant_id, 0 as sold) " + QUICK_COLS + """
+                from catalog.variants v join catalog.products p on p.id = v.product_id
+                left join catalog.categories c on c.id = p.category_id
+                left join inventory.stock_levels sl on sl.variant_id = v.id and sl.branch_id = :b
                 left join t on false
-                where v.active and p.active order by v.id desc limit 12""", p, map);
+                where v.active and p.id = :p order by v.colour nulls first, v.id""", p, QUICK_MAP);
+    }
+
+    /** Active categories that have something in stock at the user's branch. */
+    @Transactional(readOnly = true)
+    public List<TillCategory> tillCategories() {
+        long branch = CurrentUserHolder.require().branchId();
+        return jdbc.query("""
+                select c.id, c.name, count(distinct p.id) from catalog.categories c
+                join catalog.products p on p.category_id = c.id and p.active
+                join catalog.variants v on v.product_id = p.id and v.active
+                join inventory.stock_levels sl on sl.variant_id = v.id and sl.branch_id = :b and sl.qty > 0
+                where c.active group by c.id, c.name order by c.name""",
+                new MapSqlParameterSource("b", branch), (rs, i) -> new TillCategory(rs.getLong(1), rs.getString(2), rs.getInt(3)));
     }
 }

@@ -79,3 +79,18 @@
 .till-scan .ant-select, .till-scan .ant-select-selector, .till-scan .ant-select-content, .till-scan input {
   border-color: transparent !important; box-shadow: none !important; background: transparent !important; outline: none;
 }
+
+/* Till: category tabs scroll sideways, a re-scanned line glows briefly, small field labels with icons */
+.till-tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+.till-chip { transition: background-color .12s ease, border-color .12s ease; }
+.till-chip:hover { border-color: var(--ant-color-primary-border-hover) !important; }
+.till-size { transition: border-color .12s ease, transform .12s ease; }
+.till-size:hover { border-color: var(--ant-color-primary) !important; }
+.till-size:active { transform: scale(0.97); }
+.till-variant:hover { border-color: var(--ant-color-primary) !important; color: var(--ant-color-primary); }
+.till-label { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--ant-color-text-secondary); margin-bottom: 4px; }
+.till-flash { position: absolute; inset: 0; pointer-events: none; background: var(--ant-color-primary); opacity: 0; animation: till-flash 0.9s ease-out; }
+@keyframes till-flash { 0% { opacity: 0.14; } 100% { opacity: 0; } }
+.till-row:hover { background: color-mix(in srgb, var(--ant-color-primary) 3%, transparent); }
+@media (prefers-reduced-motion: reduce) { .till-flash { animation: none; } .till-size:active { transform: none; } }
+.till-scan .ant-select, .till-scan .ant-select:focus-within { outline: none !important; }

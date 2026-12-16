@@ -6,8 +6,8 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
-  ArrowLeft, Barcode, CheckCircle2, Clock, MessageCircle, Minus, Percent, Plus, Printer, ReceiptText, Star, Trash2,
-  UserPlus, X,
+  ArrowLeft, Banknote, Barcode, CheckCircle2, Clock, CreditCard, HandCoins, Layers, MessageCircle, Minus, Percent, Phone, Plus,
+  Printer, ReceiptText, Star, Trash2, UserPlus, UserRound, X,
 } from 'lucide-react';
 import dayjs from 'dayjs';
 import { useAuth, useCan } from '@/auth';
@@ -26,6 +26,7 @@ import { Receipt, printReceipt } from './Receipt';
 import { WhatsAppButton } from './WhatsApp';
 import { OfflineBar } from './OfflineBar';
 import { EmptyBill, MethodPicker, TotalDisplay } from './TillParts';
+import { VariantPicker, type QuickItem } from './TillPicker';
 import { isOffline, keepSale, lookupOffline, nextOfflineRef, useCatalogCopy, useOfflineQueue, type OfflineQueue } from './offline';
 import { HoldButtons, TakePaymentButton, TillReturnButton, loadHeld, saveHeld, type HeldBill } from './TillExtras';
 import { round2, roundTo, salesApi, type Customer, type Invoice, type ShiftSummary, type Till } from './api';
@@ -212,9 +213,14 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
     : nonCash > total ? 'Only cash can give change'
     : needsCustomer ? 'Pick the customer for a sale on account' : null;
 
+  const [flash, setFlash] = useState<{ id: number; at: number } | null>(null);
+  const [picking, setPicking] = useState<{ id: number; name: string; category?: string | null; current?: number } | null>(null);
+  const customerRef = useRef<{ focus: () => void } | null>(null);
+
   const add = useCallback((item: VariantLookup) => {
     setDone(null);
     setError(null);
+    setFlash({ id: item.variantId, at: Date.now() });
     setLines((ls) => {
       const i = ls.findIndex((l) => l.item.variantId === item.variantId && !l.discAmount && !l.discPercent);
       if (i >= 0) return ls.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l));
@@ -373,6 +379,7 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'F2') { e.preventDefault(); scanRef.current?.focus(); }
+      if (e.key === 'F6') { e.preventDefault(); customerRef.current?.focus(); }
       if (e.key === 'F8') { e.preventDefault(); void pay(); }
       if (e.key === 'F4') { e.preventDefault(); hold(); }
       if (e.key === 'Escape' && lines.length && !document.querySelector('.ant-modal-wrap, .ant-drawer-open')) {
@@ -390,12 +397,17 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
     <main className="till-main">
       {/* ---------------- left: scan + cart */}
       <section style={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <ScanBox onPick={add} inputRef={scanRef} />
+        <ScanBox onPick={add} inputRef={scanRef}
+          onProduct={(v) => setPicking({ id: v.productId, name: v.productName })} />
+        <VariantPicker product={picking} onClose={() => { setPicking(null); scanRef.current?.focus(); }}
+          onPick={(v) => { add(v); setPicking(null); setTimeout(() => scanRef.current?.focus(), 0); }} />
         <div style={{ ...card, flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 320 }}>
           {lines.length > 0 && <CartHeader />}
           <div style={{ flex: 1, overflowY: 'auto' }}>
             {lines.length === 0 ? (
-              <EmptyBill onPick={add} savedNote={done && (
+              <EmptyBill onPick={(q: QuickItem) => (q.variants > 1
+                ? setPicking({ id: q.item.productId, name: q.item.productName, category: q.category, current: q.item.variantId })
+                : add(q.item))} savedNote={done && (
                 <Flex align="center" gap={12} wrap style={{ padding: '12px 14px', borderRadius: 10,
                   background: token.colorSuccessBg, border: `1px solid ${token.colorSuccessBorder}` }}>
                   <CheckCircle2 size={20} color={token.colorSuccess} />
@@ -410,6 +422,8 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
               )} />
             ) : lines.map((l, i) => (
               <CartRow key={l.key} n={i + 1} line={l}
+                flashAt={flash && flash.id === l.item.variantId && !l.discAmount && !l.discPercent ? flash.at : undefined}
+                onSizes={() => setPicking({ id: l.item.productId, name: l.item.productName, current: l.item.variantId })}
                 onQty={(q) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: q } : x)))}
                 onDiscount={(d) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, discAmount: d.amount, discPercent: d.percent } : x)))}
                 onRemove={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} />
@@ -434,11 +448,11 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
         <div className="till-side-scroll">
         <div style={{ padding: '14px 16px', display: 'grid', gridTemplateColumns: '3fr 2fr', gap: 10, borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
           <div>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>Customer</Typography.Text>
-            <CustomerPicker value={customer} onChange={(c) => { setCustomer(c); setRedeem(null); }} canAdd={canAddCustomer} />
+            <span className="till-label"><UserRound size={13} /> Customer</span>
+            <CustomerPicker selectRef={customerRef} value={customer} onChange={(c) => { setCustomer(c); setRedeem(null); }} canAdd={canAddCustomer} />
           </div>
           <div>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>Salesman</Typography.Text>
+            <span className="till-label"><Star size={13} /> Salesman</span>
             <Select allowClear value={salesmanId} onChange={setSalesmanId} placeholder="None" style={{ width: '100%' }}
               options={till.salesmen.map((s) => ({ value: s.id, label: s.name }))} />
           </div>
@@ -468,7 +482,7 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
 
         <div style={{ padding: '14px 16px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <Flex justify="space-between" align="center">
-            <span style={{ fontSize: 13, fontWeight: 600, color: token.colorTextSecondary }}>Payment</span>
+            <span className="till-label" style={{ fontSize: 13 }}><CreditCard size={14} /> Payment</span>
             <Segmented size="small" value={mode} onChange={(v) => {
               setMode(v as 'single' | 'split');
               if (v === 'split' && split.length === 0) setSplit([{ code: till.paymentMethods[0]?.code ?? 'CASH', amount: total || null }]);
@@ -487,14 +501,17 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6 }}>
                       {quickCash(total).map((v) => (
                         <Button key={v} onClick={() => setReceived(v)} type={received === v ? 'primary' : 'default'} ghost={received === v}
-                          style={{ fontVariantNumeric: 'tabular-nums' }}>{v === total ? 'Exact' : shortAmount(v)}</Button>
+                          icon={v === total ? <HandCoins size={14} /> : <Banknote size={14} />}
+                          style={{ fontVariantNumeric: 'tabular-nums', paddingInline: 6 }}>{v === total ? 'Exact' : shortAmount(v)}</Button>
                       ))}
                     </div>
                   )}
                   <Flex justify="space-between" align="center" style={{ padding: '10px 12px', borderRadius: 8,
                     border: `1px dashed ${change > 0 ? token.colorSuccessBorder : token.colorBorder}`,
                     background: change > 0 ? token.colorSuccessBg : 'transparent' }}>
-                    <span style={{ fontSize: 13, color: token.colorTextSecondary }}>Change to give back</span>
+                    <Flex align="center" gap={8} style={{ fontSize: 13, color: change > 0 ? token.colorSuccessText : token.colorTextSecondary }}>
+                      <HandCoins size={16} /> Change to give back
+                    </Flex>
                     <strong className="money" style={{ fontSize: 20, color: change > 0 ? token.colorSuccessText : token.colorTextQuaternary }}>{rupees(change)}</strong>
                   </Flex>
                 </>
@@ -572,7 +589,9 @@ function SavedToast({ invoice }: { invoice: Invoice }) {
 
 // ------------------------------------------------------------------ pieces
 
-function ScanBox({ onPick, inputRef }: { onPick: (v: VariantLookup) => void; inputRef: RefObject<{ focus: () => void } | null> }) {
+function ScanBox({ onPick, onProduct, inputRef }: {
+  onPick: (v: VariantLookup) => void; onProduct: (v: VariantLookup) => void; inputRef: RefObject<{ focus: () => void } | null>;
+}) {
   const { token } = useToken();
   const { message } = App.useApp();
   const { user } = useAuth();
@@ -601,26 +620,55 @@ function ScanBox({ onPick, inputRef }: { onPick: (v: VariantLookup) => void; inp
       }
     }
   };
+  // A product found in several sizes or colours shows once and opens the picker; a single match adds straight away.
+  const groups = new Map<number, VariantLookup[]>();
+  for (const v of found.data ?? []) groups.set(v.productId, [...(groups.get(v.productId) ?? []), v]);
+  const options = [...groups.values()].map((vs) => {
+    const v = vs[0];
+    const many = vs.length > 1;
+    const prices = vs.map((x) => x.price);
+    const lo = Math.min(...prices);
+    const hi = Math.max(...prices);
+    return {
+      value: many ? `p:${v.productId}` : String(v.variantId),
+      label: (
+        <Flex justify="space-between" align="center" gap={12}>
+          <Flex align="center" gap={10} style={{ minWidth: 0 }}>
+            <span style={{ width: 28, height: 28, borderRadius: 8, flexShrink: 0, display: 'grid', placeItems: 'center',
+              color: many ? token.colorInfo : token.colorPrimary,
+              background: `color-mix(in srgb, ${many ? token.colorInfo : token.colorPrimary} 12%, transparent)` }}>
+              {many ? <Layers size={15} /> : <Barcode size={15} />}
+            </span>
+            <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.25, minWidth: 0 }}>
+              <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis' }}>{v.productName}</span>
+              <span style={{ fontSize: 12, color: token.colorTextTertiary }}>
+                {many ? `${vs.length} sizes / colours · pick one` : `${optionsLabel(v)} · ${v.sku}`}
+              </span>
+            </span>
+          </Flex>
+          <span className="money" style={{ fontWeight: 600 }}>{lo === hi ? rupees(lo) : `${rupees(lo)}–${shortAmount(hi)}`}</span>
+        </Flex>
+      ),
+    };
+  });
   return (
     <div className="till-scan" style={{
-      display: 'flex', alignItems: 'center', gap: 12, height: 52, padding: '0 14px 0 16px', borderRadius: 12, flexShrink: 0,
+      display: 'flex', alignItems: 'center', gap: 12, height: 54, padding: '0 14px 0 10px', borderRadius: 12, flexShrink: 0,
       background: token.colorBgElevated, border: `1px solid ${token.colorBorder}`,
     }}>
-      <Barcode size={20} color={token.colorTextTertiary} />
+      <span style={{ width: 32, height: 32, borderRadius: 8, display: 'grid', placeItems: 'center', color: token.colorPrimary,
+        background: `color-mix(in srgb, ${token.colorPrimary} 10%, transparent)` }}><Barcode size={18} /></span>
       <AutoComplete
         ref={inputRef as never}
         autoFocus value={text} onChange={setText} variant="borderless" style={{ flex: 1, fontSize: 16 }}
         placeholder="Scan barcode or search by name, article, SKU…"
-        options={(found.data ?? []).map((v) => ({
-          value: String(v.variantId),
-          label: (
-            <Flex justify="space-between" gap={12}>
-              <span>{v.productName} — {optionsLabel(v)} <Typography.Text type="secondary">· {v.sku}</Typography.Text></span>
-              <span className="money">{rupees(v.price)}</span>
-            </Flex>
-          ),
-        }))}
+        options={options}
         onSelect={(id: string) => {
+          if (id.startsWith('p:')) {
+            const v = found.data?.find((x) => String(x.productId) === id.slice(2));
+            if (v) { onProduct(v); setText(''); }
+            return;
+          }
           const v = found.data?.find((x) => String(x.variantId) === id);
           if (v) { onPick(v); setText(''); }
         }}
@@ -646,32 +694,58 @@ function CartHeader() {
   );
 }
 
-function CartRow({ n, line, onQty, onDiscount, onRemove }: {
-  n: number; line: CartLine; onQty: (q: number) => void; onDiscount: (d: Discount) => void; onRemove: () => void;
+function CartRow({ n, line, flashAt, onQty, onDiscount, onRemove, onSizes }: {
+  n: number; line: CartLine; flashAt?: number; onQty: (q: number) => void; onDiscount: (d: Discount) => void;
+  onRemove: () => void; onSizes: () => void;
 }) {
   const { token } = useToken();
+  const rowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (flashAt) rowRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [flashAt]);
   const gross = line.item.price * line.qty;
   const d = lineDiscount(line);
+  const pct = d > 0 ? Math.round((d / gross) * 100) : 0;
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: COLS, gap: 12, alignItems: 'center', padding: '12px 20px', borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
-      <span style={{ fontSize: 13, color: token.colorTextTertiary, fontVariantNumeric: 'tabular-nums' }}>{n}</span>
+    <div ref={rowRef} className="till-row" style={{ display: 'grid', gridTemplateColumns: COLS, gap: 12, alignItems: 'center', padding: '12px 20px',
+      borderBottom: `1px solid ${token.colorBorderSecondary}`, position: 'relative' }}>
+      {flashAt && <span key={flashAt} aria-hidden className="till-flash" />}
+      <span style={{ width: 24, height: 24, borderRadius: 999, display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 600,
+        color: token.colorPrimary, background: `color-mix(in srgb, ${token.colorPrimary} 10%, transparent)`, fontVariantNumeric: 'tabular-nums' }}>{n}</span>
       <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: 15, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{line.item.productName}</div>
-        <div style={{ fontSize: 13, color: token.colorTextSecondary }}>
-          {optionsLabel(line.item)} · {line.item.sku}
-          {d > 0 && <span style={{ color: token.colorSuccess }}> · −{rupees(d)}{line.discPercent ? ` (${line.discPercent}%)` : ''}</span>}
-        </div>
+        <Flex align="center" gap={8} style={{ minWidth: 0 }}>
+          <span style={{ fontSize: 15, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{line.item.productName}</span>
+          {pct > 0 && (
+            <span style={{ flexShrink: 0, fontSize: 11, fontWeight: 700, padding: '1px 7px', borderRadius: 999,
+              color: token.colorSuccessText, background: token.colorSuccessBg, border: `1px solid ${token.colorSuccessBorder}` }}>
+              −{line.discPercent ?? pct}%
+            </span>
+          )}
+        </Flex>
+        <Flex align="center" gap={6} style={{ fontSize: 13, color: token.colorTextSecondary }}>
+          <Tooltip title="Change size or colour">
+            <button type="button" className="till-press till-variant" onClick={onSizes}
+              style={{ all: 'unset', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, padding: '0 6px', borderRadius: 6,
+                border: `1px dashed ${token.colorBorder}` }}>
+              <Layers size={12} /> {optionsLabel(line.item)}
+            </button>
+          </Tooltip>
+          <span style={{ color: token.colorTextTertiary }}>{line.item.sku}</span>
+        </Flex>
       </div>
-      <Flex align="center" style={{ border: `1px solid ${token.colorBorder}`, borderRadius: 999, width: 'fit-content', padding: 2 }}>
+      <Flex align="center" style={{ border: `1px solid ${token.colorBorder}`, borderRadius: 999, width: 'fit-content', padding: 2, background: token.colorBgElevated }}>
         <Button type="text" shape="circle" size="small" aria-label="Less" icon={<Minus size={14} />} disabled={line.qty <= 1} onClick={() => onQty(line.qty - 1)} />
         <span style={{ width: 30, textAlign: 'center', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{line.qty}</span>
         <Button type="text" shape="circle" size="small" aria-label="More" icon={<Plus size={14} />} onClick={() => onQty(line.qty + 1)} />
       </Flex>
       <span className="money" style={{ textAlign: 'right', color: token.colorTextSecondary }}>{amount(line.item.price, false)}</span>
-      <span className="money" style={{ textAlign: 'right', fontWeight: 700, fontSize: 15 }}>{amount(gross - d, false)}</span>
+      <span className="money" style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
+        {d > 0 && <span style={{ fontSize: 12, color: token.colorTextTertiary, textDecoration: 'line-through' }}>{amount(gross, false)}</span>}
+        <span style={{ fontWeight: 700, fontSize: 15, color: d > 0 ? token.colorSuccessText : undefined }}>{amount(gross - d, false)}</span>
+      </span>
       <Flex gap={2} justify="flex-end">
         <DiscountButton icon value={{ amount: line.discAmount, percent: line.discPercent }} onChange={onDiscount} max={gross} />
-        <Tooltip title="Remove"><Button type="text" aria-label="Remove" icon={<Trash2 size={16} />} onClick={onRemove} /></Tooltip>
+        <Tooltip title="Remove"><Button type="text" danger aria-label="Remove" icon={<Trash2 size={16} />} onClick={onRemove} /></Tooltip>
       </Flex>
     </div>
   );
@@ -738,10 +812,13 @@ function SplitRows({ till, rows, onChange, due }: { till: Till; rows: PayRow[]; 
   );
 }
 
-function CustomerPicker({ value, onChange, canAdd }: { value: Customer | null; onChange: (c: Customer | null) => void; canAdd: boolean }) {
+function CustomerPicker({ value, onChange, canAdd, selectRef }: {
+  value: Customer | null; onChange: (c: Customer | null) => void; canAdd: boolean; selectRef?: RefObject<{ focus: () => void } | null>;
+}) {
+  const { token } = useToken();
   const [q, setQ] = useState('');
   const term = useDebounced(q, 250);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<string | null>(null);
   const found = useQuery({
     queryKey: ['customers', 'till', term],
     queryFn: () => http.get<Page<Customer>>(`/customers?activeOnly=true&size=10&q=${encodeURIComponent(term)}`),
@@ -751,21 +828,48 @@ function CustomerPicker({ value, onChange, canAdd }: { value: Customer | null; o
     ...(value && !found.data?.items.some((c) => c.id === value.id) ? [value] : []),
     ...(found.data?.items ?? []),
   ];
+  const digits = term.replace(/[\s-]/g, '');
+  const looksLikePhone = /^\+?\d{10,13}$/.test(digits);
+  const empty = term.length >= 2 ? (found.isFetching ? <Spin size="small" /> : (
+    <Flex vertical align="center" gap={8} style={{ padding: '8px 0' }}>
+      <span>No customer {looksLikePhone ? 'with this number' : 'found'}</span>
+      {canAdd && (
+        <Button size="small" type="primary" ghost icon={<UserPlus size={14} />} onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setAdding(looksLikePhone ? digits : '')}>
+          {looksLikePhone ? `Add ${digits}` : 'Add new customer'}
+        </Button>
+      )}
+    </Flex>
+  )) : (
+    <Flex align="center" gap={6} style={{ color: token.colorTextTertiary }}><Phone size={13} /> Type a mobile number or name</Flex>
+  );
   return (
     <>
       <Flex gap={4}>
-        <Select showSearch allowClear filterOption={false} placeholder="Walk-in" style={{ flex: 1, minWidth: 0 }}
+        <Select ref={selectRef as never} showSearch allowClear filterOption={false} placeholder="Walk-in customer" style={{ flex: 1, minWidth: 0 }}
+          popupMatchSelectWidth={320}
           value={value?.id} onSearch={setQ} onChange={(id) => onChange(options.find((c) => c.id === id) ?? null)}
-          notFoundContent={term.length >= 2 ? (found.isFetching ? <Spin size="small" /> : 'No match') : 'Type a name or phone'}
-          options={options.map((c) => ({ value: c.id, label: c.phone ? `${c.name} · ${c.phone}` : c.name }))} />
-        {canAdd && <Tooltip title="New customer"><Button aria-label="New customer" icon={<UserPlus size={16} />} onClick={() => setAdding(true)} /></Tooltip>}
+          notFoundContent={empty}
+          options={options.map((c) => ({
+            value: c.id,
+            label: (
+              <Flex align="center" gap={8} style={{ minWidth: 0 }}>
+                <span style={{ width: 20, height: 20, borderRadius: 999, flexShrink: 0, display: 'grid', placeItems: 'center', fontSize: 10, fontWeight: 700,
+                  color: token.colorInfo, background: `color-mix(in srgb, ${token.colorInfo} 12%, transparent)` }}>{initialsFrom(c.name)}</span>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.name}</span>
+                {c.phone && <span style={{ color: token.colorTextTertiary, fontSize: 12 }}>{c.phone}</span>}
+              </Flex>
+            ),
+          }))} />
+        {canAdd && <Tooltip title="New customer"><Button aria-label="New customer" icon={<UserPlus size={16} />} onClick={() => setAdding('')} /></Tooltip>}
       </Flex>
-      <NewCustomer open={adding} onClose={() => setAdding(false)} onSaved={(c) => { setAdding(false); onChange(c); }} />
+      <NewCustomer open={adding !== null} phone={adding ?? ''} onClose={() => setAdding(null)}
+        onSaved={(c) => { setAdding(null); setQ(''); onChange(c); }} />
     </>
   );
 }
 
-function NewCustomer({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: (c: Customer) => void }) {
+function NewCustomer({ open, phone, onClose, onSaved }: { open: boolean; phone?: string; onClose: () => void; onSaved: (c: Customer) => void }) {
   const [form] = Form.useForm<{ name: string; phone: string }>();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -786,12 +890,12 @@ function NewCustomer({ open, onClose, onSaved }: { open: boolean; onClose: () =>
   return (
     <Modal open={open} title="New customer" okText="Save" onOk={() => void save()} confirmLoading={busy} onCancel={onClose} destroyOnHidden width={420}>
       {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 12 }} />}
-      <Form form={form} layout="vertical" requiredMark={false}>
+      <Form form={form} layout="vertical" requiredMark={false} initialValues={{ phone }}>
         <Form.Item name="phone" label="Mobile number" rules={[{ required: true, message: 'Enter the mobile number' }]}>
-          <Input autoFocus placeholder="0300 1234567" inputMode="tel" />
+          <Input autoFocus={!phone} placeholder="0300 1234567" inputMode="tel" prefix={<Phone size={14} />} />
         </Form.Item>
         <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Enter the name' }]}>
-          <Input maxLength={120} />
+          <Input autoFocus={!!phone} maxLength={120} prefix={<UserRound size={14} />} />
         </Form.Item>
       </Form>
     </Modal>

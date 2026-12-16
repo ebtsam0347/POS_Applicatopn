@@ -78,8 +78,18 @@ class OfflineSaleIntegrationTest extends IntegrationTestBase {
         assertThat(catalog).contains("\"variantId\":" + variant);
 
         // Quick picks: something has sold today, so the list isn't empty and each carries its shelf stock
-        mvc.perform(get("/sales/till/quick-items").header("Authorization", "Bearer " + cashier))
+        String quick = body(mvc.perform(get("/sales/till/quick-items").header("Authorization", "Bearer " + cashier))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].item.variantId").isNumber())
+                .andExpect(jsonPath("$[0].stock").isNumber()).andExpect(jsonPath("$[0].variants").isNumber()).andReturn());
+        // The size/colour picker lists every variant of that product with its stock
+        Integer product = JsonPath.read(quick, "$[0].item.productId");
+        mvc.perform(get("/sales/till/products/" + product + "/variants").header("Authorization", "Bearer " + cashier))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].item.productId").value(product))
                 .andExpect(jsonPath("$[0].stock").isNumber());
+        mvc.perform(get("/sales/till/categories").header("Authorization", "Bearer " + cashier))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isArray());
+        // A category tab: one tile per product of that category (the SQL runs even when it is empty)
+        mvc.perform(get("/sales/till/quick-items?category=1").header("Authorization", "Bearer " + cashier))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isArray());
     }
 }

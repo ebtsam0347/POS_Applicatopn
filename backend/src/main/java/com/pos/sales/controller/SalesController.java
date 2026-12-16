@@ -129,8 +129,24 @@ public class SalesController {
     @Operation(summary = "Best sellers of my branch (30 days) for the till's quick picks")
     @GetMapping("/sales/till/quick-items")
     @RequirePermission("sales.invoices.write")
-    public java.util.List<SalesQueryService.QuickItem> quickItems() {
-        return query.quickItems();
+    public java.util.List<SalesQueryService.QuickItem> quickItems(
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Long category) {
+        return query.quickItems(category);
+    }
+
+    @Operation(summary = "Categories with stock at my branch, for the till's tabs")
+    @GetMapping("/sales/till/categories")
+    @RequirePermission("sales.invoices.write")
+    public java.util.List<SalesQueryService.TillCategory> tillCategories() {
+        return query.tillCategories();
+    }
+
+    @Operation(summary = "Every size and colour of a product with my branch's stock")
+    @GetMapping("/sales/till/products/{productId}/variants")
+    @RequirePermission("sales.invoices.write")
+    public java.util.List<SalesQueryService.QuickItem> productVariants(
+            @org.springframework.web.bind.annotation.PathVariable long productId) {
+        return query.productVariants(productId);
     }
 
     @Operation(summary = "A customer's loyalty points and their history")

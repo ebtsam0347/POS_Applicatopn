@@ -1,50 +1,62 @@
 import type { ReactNode } from 'react';
 import { Flex, Skeleton, theme } from 'antd';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Banknote, BookUser, Check, CreditCard, Landmark, Smartphone, Ticket, type LucideIcon } from 'lucide-react';
+import { Banknote, Check, CreditCard, Flame, PackageCheck, ReceiptText } from 'lucide-react';
 import { http } from '@/lib/http';
 import { shortAmount } from '@/lib/format';
 import { KbdHint } from '@/components/KbdHint';
-import { optionsLabel, type VariantLookup } from '@/pages/catalog/api';
+import { optionsLabel } from '@/pages/catalog/api';
 import type { PaymentMethodRef } from './api';
 
-type QuickItem = { item: VariantLookup; stock: number; sold: number };
+import { CategoryBadge, CategoryTabs, type QuickItem } from './TillPicker';
+import { METHOD_LOOK } from './tillLook';
 
 /**
  * What fills the bill area while it is empty: the branch's best sellers as one-tap
  * tiles (most sales are a handful of items), and the keys that run the till.
  */
-export function EmptyBill({ onPick, savedNote }: { onPick: (v: VariantLookup) => void; savedNote?: ReactNode }) {
+export function EmptyBill({ onPick, savedNote }: { onPick: (q: QuickItem) => void; savedNote?: ReactNode }) {
   const { token } = theme.useToken();
+  const [cat, setCat] = useState<number | null>(null);
   const quick = useQuery({
-    queryKey: ['till-quick-items'],
-    queryFn: () => http.get<QuickItem[]>('/sales/till/quick-items'),
+    queryKey: ['till-quick-items', cat],
+    queryFn: () => http.get<QuickItem[]>(`/sales/till/quick-items${cat ? `?category=${cat}` : ''}`),
     staleTime: 5 * 60_000,
     retry: false,
   });
-  const items = quick.data ?? [];
+  // A product in several sizes shows once: its tile opens the size picker.
+  const seen = new Set<number>();
+  const items = (quick.data ?? []).filter((q) => q.variants <= 1 || (!seen.has(q.item.productId) && !!seen.add(q.item.productId)));
   const anySold = items.some((q) => q.sold > 0);
+  const Head = cat ? PackageCheck : anySold ? Flame : PackageCheck;
   return (
-    <div style={{ padding: '20px 20px 16px', display: 'flex', flexDirection: 'column', gap: 16, minHeight: '100%' }}>
+    <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 14, minHeight: '100%' }}>
       {savedNote}
-      {(quick.isLoading || items.length > 0) && (
-        <div>
-          <Flex justify="space-between" align="baseline" style={{ marginBottom: 10 }}>
-            <span style={{ fontSize: 14, fontWeight: 600, color: token.colorTextHeading }}>
-              {anySold ? 'Selling most this month' : 'In stock'}
-            </span>
-            <span style={{ fontSize: 12, color: token.colorTextTertiary }}>Tap to add, or scan</span>
+      <CategoryTabs value={cat} onChange={setCat} />
+      <div>
+        <Flex justify="space-between" align="center" style={{ marginBottom: 10 }}>
+          <Flex align="center" gap={8} style={{ fontSize: 14, fontWeight: 600, color: token.colorTextHeading }}>
+            <Head size={16} color={cat ? token.colorInfo : token.colorWarning} />
+            {cat ? 'In this group' : anySold ? 'Selling most this month' : 'In stock'}
           </Flex>
-          {quick.isLoading ? <Skeleton active paragraph={{ rows: 3 }} /> : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(168px, 1fr))', gap: 10 }}>
-              {items.map((q) => <QuickTile key={q.item.variantId} q={q} onPick={onPick} />)}
-            </div>
-          )}
-        </div>
-      )}
+          <span style={{ fontSize: 12, color: token.colorTextTertiary }}>Tap to add, or scan</span>
+        </Flex>
+        {quick.isLoading ? <Skeleton active paragraph={{ rows: 3 }} /> : items.length === 0 ? (
+          <Flex vertical align="center" gap={6} style={{ padding: '28px 0', color: token.colorTextTertiary, fontSize: 13 }}>
+            <ReceiptText size={28} strokeWidth={1.5} />
+            Nothing in stock here yet. Scan a barcode to start the bill.
+          </Flex>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(178px, 1fr))', gap: 10 }}>
+            {items.map((q) => <QuickTile key={q.item.variantId} q={q} onPick={onPick} />)}
+          </div>
+        )}
+      </div>
       <div style={{ flex: 1 }} />
       <Flex wrap gap={18} justify="center" style={{ fontSize: 13, color: token.colorTextTertiary }}>
         <span><KbdHint keys="F2" /> Scan</span>
+        <span><KbdHint keys="F6" /> Customer</span>
         <span><KbdHint keys="F4" /> Hold bill</span>
         <span><KbdHint keys="F8" /> Pay</span>
         <span><KbdHint keys="Esc" /> Clear</span>
@@ -53,21 +65,26 @@ export function EmptyBill({ onPick, savedNote }: { onPick: (v: VariantLookup) =>
   );
 }
 
-function QuickTile({ q, onPick }: { q: QuickItem; onPick: (v: VariantLookup) => void }) {
+function QuickTile({ q, onPick }: { q: QuickItem; onPick: (q: QuickItem) => void }) {
   const { token } = theme.useToken();
   const out = q.stock <= 0;
   const low = !out && q.stock <= 3;
   const dot = out ? token.colorError : low ? token.colorWarning : token.colorSuccess;
   return (
-    <button type="button" className="till-tile till-press" onClick={() => onPick(q.item)}
+    <button type="button" className="till-tile till-press" onClick={() => onPick(q)}
       style={{
         all: 'unset', boxSizing: 'border-box', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 4,
-        padding: '12px 14px', borderRadius: 10, minHeight: 96,
+        padding: '12px 14px', borderRadius: 12, minHeight: 112,
         background: token.colorBgElevated, border: `1px solid ${token.colorBorderSecondary}`,
       }}>
-      <span style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.3, color: token.colorText,
-        display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{q.item.productName}</span>
-      <span style={{ fontSize: 12, color: token.colorTextTertiary }}>{optionsLabel(q.item) || q.item.sku}</span>
+      <Flex align="flex-start" gap={10}>
+        <CategoryBadge name={q.category} size={30} />
+        <span style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.3, color: token.colorText, paddingTop: 1,
+          display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{q.item.productName}</span>
+      </Flex>
+      <span style={{ fontSize: 12, color: token.colorTextTertiary, marginTop: 2 }}>
+        {q.variants > 1 ? `${q.variants} sizes / colours` : optionsLabel(q.item) || q.item.sku}
+      </span>
       <Flex justify="space-between" align="center" style={{ marginTop: 'auto', paddingTop: 6 }}>
         <span className="money" style={{ fontSize: 15, fontWeight: 600, color: token.colorTextHeading }}>
           <span style={{ fontSize: 11, fontWeight: 500, color: token.colorTextTertiary, marginRight: 3 }}>Rs</span>{shortAmount(q.item.price)}
@@ -90,8 +107,10 @@ export function TotalDisplay({ total, rows, pieces }: { total: number; rows: { l
   const { token } = theme.useToken();
   const shown = rows.filter((r) => r.label !== 'Items at full price' || rows.length > 1);
   return (
-    <div style={{ padding: '16px 16px 14px', borderBottom: `1px solid ${token.colorBorderSecondary}`,
-      background: `linear-gradient(180deg, ${token.colorBgLayout}, ${token.colorBgElevated})` }}>
+    <div style={{ position: 'relative', padding: '18px 16px 14px', borderBottom: `1px solid ${token.colorBorderSecondary}`,
+      background: `linear-gradient(180deg, color-mix(in srgb, ${token.colorPrimary} 5%, ${token.colorBgElevated}), ${token.colorBgElevated})` }}>
+      <span aria-hidden style={{ position: 'absolute', inset: '0 0 auto 0', height: 3,
+        background: 'linear-gradient(90deg, var(--app-accent-grad-from), var(--app-accent-grad-to))' }} />
       {shown.length > 0 && (
         <Flex vertical gap={4} style={{ fontSize: 13, color: token.colorTextSecondary, marginBottom: 10 }}>
           {shown.map((r) => (
@@ -104,7 +123,9 @@ export function TotalDisplay({ total, rows, pieces }: { total: number; rows: { l
       )}
       <Flex justify="space-between" align="flex-end" gap={12}>
         <Flex vertical gap={2} style={{ paddingBottom: 6 }}>
-          <span style={{ fontSize: 13, fontWeight: 600, color: token.colorTextHeading }}>Total</span>
+          <Flex align="center" gap={6} style={{ fontSize: 13, fontWeight: 600, color: token.colorTextHeading }}>
+            <ReceiptText size={15} color={token.colorPrimary} /> Total
+          </Flex>
           <span style={{ fontSize: 12, color: token.colorTextTertiary }}>
             {pieces ? `${pieces} piece${pieces === 1 ? '' : 's'}` : 'No items yet'}
           </span>
@@ -118,10 +139,6 @@ export function TotalDisplay({ total, rows, pieces }: { total: number; rows: { l
   );
 }
 
-const ICON: Record<string, LucideIcon> = {
-  CASH: Banknote, CARD: CreditCard, WALLET: Smartphone, BANK: Landmark, CREDIT: BookUser, STORE_CREDIT: Ticket,
-};
-
 /** Every way to pay as an even grid of quiet buttons; cash comes first, the chosen one is outlined. */
 export function MethodPicker({ methods, value, onChange }: { methods: PaymentMethodRef[]; value: string; onChange: (code: string) => void }) {
   const { token } = theme.useToken();
@@ -129,19 +146,22 @@ export function MethodPicker({ methods, value, onChange }: { methods: PaymentMet
   return (
     <div role="radiogroup" aria-label="Way to pay" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
       {ordered.map((m) => {
-        const Icon = ICON[m.kind] ?? CreditCard;
+        const look = methodLook(m.kind, m.name);
         const on = value === m.code;
         return (
           <button key={m.code} type="button" role="radio" aria-checked={on} className="till-press till-method" onClick={() => onChange(m.code)}
             style={{
               all: 'unset', boxSizing: 'border-box', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 10,
-              height: 42, padding: '0 12px', borderRadius: 8, fontSize: 13, fontWeight: on ? 600 : 500,
-              background: on ? token.colorBgElevated : token.colorBgContainer,
-              color: on ? token.colorPrimary : token.colorText,
-              border: `1px solid ${on ? token.colorPrimary : token.colorBorderSecondary}`,
-              boxShadow: on ? `0 0 0 3px var(--app-accent-glow)` : undefined,
+              height: 44, padding: '0 10px 0 6px', borderRadius: 10, fontSize: 13, fontWeight: on ? 600 : 500,
+              background: on ? `color-mix(in srgb, ${look.color} 8%, ${token.colorBgElevated})` : token.colorBgElevated,
+              color: on ? look.color : token.colorText,
+              border: `1px solid ${on ? look.color : token.colorBorderSecondary}`,
+              boxShadow: on ? `0 0 0 3px color-mix(in srgb, ${look.color} 18%, transparent)` : undefined,
             }}>
-            <Icon size={17} strokeWidth={1.75} color={on ? token.colorPrimary : token.colorTextTertiary} />
+            <span style={{
+              width: 30, height: 30, borderRadius: 8, display: 'grid', placeItems: 'center', flexShrink: 0,
+              color: on ? '#fff' : look.color, background: on ? look.color : `color-mix(in srgb, ${look.color} 12%, transparent)`,
+            }}><look.Icon size={16} strokeWidth={2} /></span>
             <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {m.kind === 'STORE_CREDIT' ? 'Credit note' : m.name}
             </span>
@@ -151,4 +171,13 @@ export function MethodPicker({ methods, value, onChange }: { methods: PaymentMet
       })}
     </div>
   );
+}
+
+/** The method's icon and hue; the two wallets get hues of their own so they are not confused. */
+function methodLook(kind: string, name: string) {
+  const base = METHOD_LOOK[kind] ?? { Icon: CreditCard, color: '#6B6157' };
+  if (/jazz/i.test(name)) return { ...base, color: '#C2410C' };
+  if (/easy/i.test(name)) return { ...base, color: '#15803D' };
+  if (kind === 'CASH') return { ...base, Icon: Banknote };
+  return base;
 }
