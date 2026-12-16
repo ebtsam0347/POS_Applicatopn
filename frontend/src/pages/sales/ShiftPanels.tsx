@@ -30,8 +30,10 @@ export function OpenShiftCard({ onOpened }: { onOpened: () => void }) {
 }
 
 /** X report, cash in/out and the close (Z) for the open shift. */
-export function ShiftDrawer({ till, open, onClose, onClosed }: {
+export function ShiftDrawer({ till, open, onClose, onClosed, waiting = 0 }: {
   till: Till; open: boolean; onClose: () => void; onClosed: (s: ShiftSummary) => void;
+  /** Sales made offline and not yet sent: the shift can't close before they are in. */
+  waiting?: number;
 }) {
   const shift = till.shift;
   const qc = useQueryClient();
@@ -52,7 +54,9 @@ export function ShiftDrawer({ till, open, onClose, onClosed }: {
       footer={
         <Flex gap={8} justify="space-between">
           <Button icon={<Banknote size={16} />} onClick={() => setCashOpen(true)}>Cash in / out</Button>
-          <Button danger type="primary" icon={<LogOut size={16} />} onClick={() => setCloseOpen(true)}>Close shift</Button>
+          <Button danger type="primary" icon={<LogOut size={16} />} disabled={waiting > 0}
+            title={waiting > 0 ? `${waiting} offline sale(s) still to send` : undefined}
+            onClick={() => setCloseOpen(true)}>Close shift</Button>
         </Flex>
       }>
       {summary.isError && <Alert type="error" showIcon title={errorMessage(summary.error)} />}

@@ -89,6 +89,24 @@ public class CheckoutService {
 
     private record Paid(PaymentMethod method, BigDecimal amount, String reference, CreditNote note) {}
 
+    /** When an offline sale happened: no later than now, and at most a week ago. */
+    private static LocalDateTime offlineTime(CheckoutRequest req) {
+        if (req.offlineAt() == null) return null;
+        LocalDateTime at = req.offlineAt();
+        LocalDateTime now = LocalDateTime.now();
+        if (at.isAfter(now.plusMinutes(5)) || at.isBefore(now.minusDays(7))) {
+            throw ApiException.badRequest("OFFLINE_TOO_OLD", "An offline sale must be sent within a week of being made.");
+        }
+        if (req.redeemPoints() != null && req.redeemPoints() > 0) {
+            throw ApiException.badRequest("OFFLINE_POINTS", "Points can't be used on a sale made offline.");
+        }
+        return at.isAfter(now) ? now : at;
+    }
+
+    private static String cut(String s, int n) {
+        return s.length() > n ? s.substring(0, n) : s;
+    }
+
     @Transactional
     public InvoiceDto checkout(CheckoutRequest req) {
         String key = req.idempotencyKey().trim();
@@ -96,6 +114,7 @@ public class CheckoutService {
         if (again.isPresent()) return query.invoice(again.get().getId());
 
         CurrentUser user = CurrentUserHolder.require();
+        LocalDateTime offlineAt = offlineTime(req);
         Shift shift = shifts.requireOpenLocked();
         // The lock waited for any request with the same key; look again before selling.
         again = invoices.findByIdempotencyKey(key);
@@ -163,6 +182,9 @@ public class CheckoutService {
         BigDecimal onAccount = BigDecimal.ZERO;
         for (PaymentRequest p : req.payments()) {
             PaymentMethod m = methods.requireActive(p.methodCode().trim());
+            if (offlineAt != null && ("STORE_CREDIT".equals(m.getKind()) || "CREDIT".equals(m.getKind()))) {
+                throw ApiException.badRequest("OFFLINE_PAYMENT", "A sale made offline can be paid only in cash, card or wallet.");
+            }
             BigDecimal amount = Money.of(p.amount());
             CreditNote note = null;
             switch (m.getKind()) {
@@ -212,7 +234,8 @@ public class CheckoutService {
                 short_.add(items.get(w.getKey()).label() + " (" + h + " held)");
             }
         }
-        if (!short_.isEmpty() && !user.hasPermission(RESERVED_PERMISSION)) {
+        // An offline sale has already left the shop; it goes in as it happened.
+        if (!short_.isEmpty() && offlineAt == null && !user.hasPermission(RESERVED_PERMISSION)) {
             if (req.reservedOverrideToken() == null || req.reservedOverrideToken().isBlank()) {
                 throw ApiException.conflict("ONLINE_RESERVED", "Held for online orders not yet packed: "
                         + String.join(", ", short_) + ". A manager can allow selling them here.");
@@ -226,7 +249,7 @@ public class CheckoutService {
         inv.setIdempotencyKey(key);
         inv.setBranchId(shift.getBranchId());
         inv.setShiftId(shift.getId());
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = offlineAt != null ? offlineAt : LocalDateTime.now();
         inv.setInvoiceDate(now.toLocalDate());
         inv.setSoldAt(now);
         inv.setCashier(user.username());
@@ -243,7 +266,9 @@ public class CheckoutService {
                 : Money.of(total.multiply(salesman.getCommissionPercent()).divide(BigDecimal.valueOf(100), 2,
                         RoundingMode.HALF_UP)));
         inv.setDiscountApprovedBy(approvedBy);
-        inv.setNotes(blank(req.notes()));
+        inv.setNotes(offlineAt == null ? blank(req.notes())
+                : cut(("Sold offline" + (blank(req.offlineRef()) == null ? "" : " as " + req.offlineRef().trim())
+                        + (blank(req.notes()) == null ? "" : ". " + req.notes().trim())), 500));
         invoices.save(inv);
 
         // ---- stock out at average cost, one change per item
@@ -251,7 +276,7 @@ public class CheckoutService {
         priced.forEach(p -> qtyByItem.merge(p.item().variantId(), p.req().qty(), Integer::sum));
         List<StockService.Applied> applied = stock.apply(inv.getBranchId(),
                 qtyByItem.entrySet().stream().map(e -> new StockService.Change(e.getKey(), -e.getValue(), null)).toList(),
-                "SALE", "SALE", inv.getId(), inv.getInvoiceNo());
+                "SALE", "SALE", inv.getId(), inv.getInvoiceNo(), offlineAt != null);
         Map<Long, BigDecimal> unitCost = new LinkedHashMap<>();
         BigDecimal stockValue = BigDecimal.ZERO;
         for (StockService.Applied a : applied) {

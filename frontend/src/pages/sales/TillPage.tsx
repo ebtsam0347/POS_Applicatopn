@@ -24,6 +24,8 @@ import { OpenShiftCard, ShiftDrawer, SummaryBody } from './ShiftPanels';
 import { ManagerApproval } from './ManagerApproval';
 import { Receipt, printReceipt } from './Receipt';
 import { WhatsAppButton } from './WhatsApp';
+import { OfflineBar } from './OfflineBar';
+import { isOffline, keepSale, lookupOffline, nextOfflineRef, useCatalogCopy, useOfflineQueue, type OfflineQueue } from './offline';
 import { HoldButtons, TakePaymentButton, TillReturnButton, loadHeld, saveHeld, type HeldBill } from './TillExtras';
 import { round2, roundTo, salesApi, type Customer, type Invoice, type ShiftSummary, type Till } from './api';
 
@@ -53,7 +55,8 @@ export function TillPage() {
   if (till.isLoading) {
     return <Flex align="center" justify="center" style={{ height: '100dvh' }}><Spin size="large" /></Flex>;
   }
-  if (till.isError || !till.data) {
+  // Once loaded, the till stays on screen even if a later refresh fails (offline selling).
+  if (!till.data) {
     return <Alert type="error" showIcon title={errorMessage(till.error)} style={{ margin: 24 }} />;
   }
   return (
@@ -68,11 +71,19 @@ export function TillPage() {
 function TillBody({ till, userName, role, refresh }: { till: Till; userName: string; role: string; refresh: () => void }) {
   const [shiftOpen, setShiftOpen] = useState(false);
   const [closed, setClosed] = useState<ShiftSummary | null>(null);
+  const { user } = useAuth();
+  const { message } = App.useApp();
+  const qc = useQueryClient();
+  const offline = useOfflineQueue(user?.id, useCallback((inv: Invoice, ref: string) => {
+    message.success(`Offline sale ${ref} is now bill ${inv.invoiceNo}`);
+    void qc.invalidateQueries({ queryKey: ['shift-summary'] });
+  }, [message, qc]));
   return (
     <>
       <TillHeader till={till} userName={userName} role={role} onShift={() => setShiftOpen(true)} />
-      {till.shift ? <Register till={till} /> : <OpenShiftCard onOpened={refresh} />}
-      <ShiftDrawer till={till} open={shiftOpen} onClose={() => setShiftOpen(false)}
+      <OfflineBar offline={offline} />
+      {till.shift ? <Register till={till} offline={offline} /> : <OpenShiftCard onOpened={refresh} />}
+      <ShiftDrawer till={till} open={shiftOpen} waiting={offline.queue.length} onClose={() => setShiftOpen(false)}
         onClosed={(s) => { setShiftOpen(false); setClosed(s); refresh(); }} />
       <Modal open={!!closed} title={`Shift ${closed?.shift.shiftNo} closed`} footer={<Button type="primary" onClick={() => setClosed(null)}>Done</Button>}
         onCancel={() => setClosed(null)} width={560}>
@@ -122,7 +133,7 @@ function TillHeader({ till, userName, role, onShift }: { till: Till; userName: s
 
 // ------------------------------------------------------------------ register
 
-function Register({ till }: { till: Till }) {
+function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
   const { token } = useToken();
   const { message } = App.useApp();
   const qc = useQueryClient();
@@ -151,6 +162,8 @@ function Register({ till }: { till: Till }) {
   const [note, setNote] = useState<{ no: string; balance: number } | null>(null);
 
   // ---- totals (same rules as the server)
+  useCatalogCopy(user?.branch?.id);
+
   const gross = round2(lines.reduce((s, l) => s + l.item.price * l.qty, 0));
   const lineDisc = round2(lines.reduce((s, l) => s + lineDiscount(l), 0));
   const afterLines = round2(gross - lineDisc);
@@ -212,6 +225,10 @@ function Register({ till }: { till: Till }) {
     setTimeout(() => scanRef.current?.focus(), 0);
   }, [till.paymentMethods]);
 
+  // pay() reaches the latest keepOffline (defined below) through this ref.
+  const keepOfflineRef = useRef<() => void>(() => {});
+  useEffect(() => { keepOfflineRef.current = keepOffline; });
+
   const pay = useCallback(async (tokens?: { discount?: string; reserved?: string }) => {
     if (payProblem || busy) return;
     if (tokens?.discount) discountToken.current = tokens.discount;
@@ -241,6 +258,11 @@ function Register({ till }: { till: Till }) {
       void qc.invalidateQueries({ queryKey: ['stock'] });
       setTimeout(printReceipt, 50);
     } catch (e) {
+      if (isOffline(e)) {
+        offline.markOffline();
+        keepOfflineRef.current();
+        return;
+      }
       if (e instanceof ApiError && e.code === 'DISCOUNT_NEEDS_APPROVAL') setApproval(e.message);
       else if (e instanceof ApiError && e.code === 'ONLINE_RESERVED') setReservedApproval(e.message);
       else setError(errorMessage(e));
@@ -248,7 +270,64 @@ function Register({ till }: { till: Till }) {
       setBusy(false);
     }
   }, [payProblem, busy, overLimit, till, discountPct, idemKey, customer, salesmanId, lines, billDisc, payments, reset, qc,
-    loyaltyOn, redeem]);
+    loyaltyOn, redeem, offline]);
+
+  /**
+   * The server can't be reached: keep a cash, card or wallet sale here to send later
+   * and print its receipt with an offline number. Anything that needs the server to
+   * decide (credit note, on account, points, a manager's approval) waits.
+   */
+  function keepOffline() {
+    const kinds = payments.map((p) => till.paymentMethods.find((m) => m.code === p.methodCode)?.kind);
+    if (kinds.some((k) => k === 'STORE_CREDIT' || k === 'CREDIT') || (loyaltyOn && redeem) || overLimit) {
+      setError("Can't reach the server. Offline, a sale can be paid only in cash, card or wallet, without points or a manager's approval.");
+      return;
+    }
+    const ref = nextOfflineRef(userId);
+    const at = dayjs();
+    const request = {
+      idempotencyKey: idemKey, customerId: customer?.id, salesmanId,
+      lines: lines.map((l) => ({ variantId: l.item.variantId, qty: l.qty, discountAmount: l.discAmount, discountPercent: l.discPercent })),
+      billDiscountAmount: billDisc.amount, billDiscountPercent: billDisc.percent, payments,
+      offlineAt: at.format('YYYY-MM-DDTHH:mm:ss'), offlineRef: ref,
+    };
+    // The receipt is worked out here; the server books the same numbers when it is back.
+    const shareBase = afterLines;
+    const billOff = round2(discount - lineDisc);
+    let billLeft = billOff;
+    const receipt: Invoice = {
+      id: 0, invoiceNo: ref, branchId: user?.branch?.id ?? 0, branchName: till.branchName, shiftId: till.shift?.id ?? 0,
+      invoiceDate: at.format('YYYY-MM-DD'), soldAt: at.format('YYYY-MM-DDTHH:mm:ss'), cashier: user?.username ?? '',
+      customerId: customer?.id ?? null, customerName: customer?.name ?? null, customerPhone: customer?.phone ?? null,
+      salesmanId: salesmanId ?? null, salesmanName: till.salesmen.find((m) => m.id === salesmanId)?.name ?? null, status: 'POSTED',
+      gross, discount, roundOff, total, tendered, changeDue: change, discountApprovedBy: null,
+      notes: 'Offline sale: the bill number is given when the till reconnects.', journalEntryId: null,
+      lines: lines.map((l, i) => {
+        const own = lineDiscount(l);
+        const net = l.item.price * l.qty - own;
+        const share = i === lines.length - 1 ? billLeft : round2(shareBase ? (billOff * net) / shareBase : 0);
+        billLeft = round2(billLeft - share);
+        return { id: i, lineNo: i + 1, variantId: l.item.variantId, sku: l.item.sku, barcode: l.item.barcode,
+          label: `${l.item.productName}${optionsLabel(l.item) ? ` ${optionsLabel(l.item)}` : ''}`, qty: l.qty,
+          unitPrice: l.item.price, discount: round2(own + share), lineTotal: round2(net - share), returnedQty: 0 };
+      }),
+      payments: payments.map((p) => {
+        const m = till.paymentMethods.find((x) => x.code === p.methodCode);
+        return { methodCode: p.methodCode, methodName: m?.name ?? p.methodCode, kind: m?.kind ?? 'CASH', amount: p.amount, reference: ('reference' in p ? p.reference : undefined) ?? null };
+      }),
+      shop: till.shop, voidedAt: null, voidedBy: null, voidReason: null, returns: [], shiftOpen: true, loyalty: null,
+    };
+    try {
+      keepSale(userId, { ref, request, receipt });
+    } catch {
+      setError('This browser could not keep the sale. Write it down and enter it when the server is back.');
+      return;
+    }
+    setDone(receipt);
+    reset();
+    message.warning(`Server not reachable: sale kept as ${ref}; it will be sent automatically.`);
+    setTimeout(printReceipt, 50);
+  }
 
   const hold = useCallback(() => {
     if (!lines.length) return;
@@ -492,6 +571,7 @@ function SavedToast({ invoice }: { invoice: Invoice }) {
 function ScanBox({ onPick, inputRef }: { onPick: (v: VariantLookup) => void; inputRef: RefObject<{ focus: () => void } | null> }) {
   const { token } = useToken();
   const { message } = App.useApp();
+  const { user } = useAuth();
   const [text, setText] = useState('');
   const term = useDebounced(text, 200);
   const found = useQuery({
@@ -506,7 +586,15 @@ function ScanBox({ onPick, inputRef }: { onPick: (v: VariantLookup) => void; inp
       onPick(await http.get<VariantLookup>(`/catalog/variants/lookup?code=${encodeURIComponent(code)}`));
       setText('');
     } catch (e) {
-      message.error(errorMessage(e));
+      const copy = isOffline(e) && user?.branch ? lookupOffline(user.branch.id, code) : null;
+      if (copy) {
+        onPick(copy);
+        setText('');
+      } else if (isOffline(e)) {
+        message.error('Offline, and this code is not in the till\'s saved catalog.');
+      } else {
+        message.error(errorMessage(e));
+      }
     }
   };
   return (

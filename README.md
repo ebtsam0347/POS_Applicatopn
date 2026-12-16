@@ -214,3 +214,12 @@ The **Sales report** adds online orders delivered in the period (by delivery dat
 
 - Add a shop under **Admin → Branches** and give staff access to it under **Users** (owner, manager and accountant roles see every branch). Each user signs in to their default branch; someone with more than one branch switches at the bottom of the sidebar (`POST /auth/branch` starts a new session for that branch). Sales, stock, shifts and journal lines always land in the branch you are working in.
 - **Stock → Transfers** (`inventory.transfers.write` to send and receive): *Send stock* takes pieces out of your branch at average cost into *Inventory in transit* (`<BRANCH>-TRF-000001`). The receiving branch counts them in (*Receive*): pieces go into its stock at the same cost; any piece that didn't arrive is written off there as *Stock shortage*. The sender can *Cancel* a transfer still on the way; the stock comes back and the entry is reversed.
+
+## Selling when the server can't be reached (phase 10c)
+
+If a till loses the server (network down, or the shop PC restarting) while the till page is open, it keeps selling:
+- Scanning uses the till's own copy of the catalog (refreshed every 30 minutes while online).
+- *Pay* keeps a cash, card or wallet sale in the browser with the time it happened and an offline number (`OFF-<user>-0001`); the receipt prints with that number. Credit notes, on-account, points and manager approvals need the server and wait.
+- A bar under the header shows the till is offline and how many sales are waiting. Every 20 seconds (and when Windows reports the network back) the till sends them, oldest first. Each keeps its idempotency key, so a sale that reached the server before the answer was lost is never booked twice. It is booked at the time it happened, in the open shift, even if the system thought the stock had run out.
+- The shift can't be closed while sales are waiting. A sale the server refuses (e.g. its month was closed) stays in the list with the reason; it can be removed after entering it again by hand.
+- Don't reload the till page while offline: signing in needs the server. Offline sales older than a week are refused.

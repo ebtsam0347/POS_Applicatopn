@@ -72,6 +72,8 @@ export type CheckoutRequest = {
   billDiscountAmount?: number; billDiscountPercent?: number;
   payments: { methodCode: string; amount: number; reference?: string }[];
   overrideToken?: string; notes?: string; redeemPoints?: number; reservedOverrideToken?: string;
+  /** Only for a sale made while the till was offline. */
+  offlineAt?: string; offlineRef?: string;
 };
 
 export type LoyaltyAccount = {

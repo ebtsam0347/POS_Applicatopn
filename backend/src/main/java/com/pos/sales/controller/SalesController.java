@@ -119,6 +119,13 @@ public class SalesController {
         return accounts.creditNote(noteNo);
     }
 
+    @Operation(summary = "Every active item with its price, for the till to keep and use when it can't reach the server")
+    @GetMapping("/sales/till/catalog")
+    @RequirePermission("sales.invoices.write")
+    public java.util.List<com.pos.catalog.dto.response.VariantLookupDto> tillCatalog() {
+        return query.tillCatalog();
+    }
+
     @Operation(summary = "A customer's loyalty points and their history")
     @GetMapping("/sales/customers/{id}/loyalty")
     @RequirePermission("party.customers.read")

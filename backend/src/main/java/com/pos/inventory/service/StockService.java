@@ -45,7 +45,17 @@ public class StockService {
     @Transactional(propagation = Propagation.MANDATORY)
     public List<Applied> apply(long branchId, List<Change> changes, String movementType, String docType, long docId,
             String docNo) {
-        boolean allowNegative = settings.getBoolean("inventory.allow-negative-stock", false);
+        return apply(branchId, changes, movementType, docType, docId, docNo, false);
+    }
+
+    /**
+     * evenIfShort: let stock go below zero whatever the setting says, for something
+     * that already happened (a sale the till made while it was offline).
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<Applied> apply(long branchId, List<Change> changes, String movementType, String docType, long docId,
+            String docNo, boolean evenIfShort) {
+        boolean allowNegative = evenIfShort || settings.getBoolean("inventory.allow-negative-stock", false);
         List<Change> ordered = new ArrayList<>(changes);
         ordered.sort(Comparator.comparingLong(Change::variantId));
         List<Applied> out = new ArrayList<>();

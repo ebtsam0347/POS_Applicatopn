@@ -190,4 +190,16 @@ public class SalesQueryService {
     private static Long longOrNull(Object o) {
         return o == null ? null : ((Number) o).longValue();
     }
+
+    /** Active items, as the till's barcode lookup returns them. */
+    @Transactional(readOnly = true)
+    public List<com.pos.catalog.dto.response.VariantLookupDto> tillCatalog() {
+        return jdbc.query("""
+                select v.id, p.id, p.article_code, p.name, v.size, v.colour, v.sku, v.barcode, v.price, v.active
+                from catalog.variants v join catalog.products p on p.id = v.product_id
+                where v.active and p.active order by v.id""", new MapSqlParameterSource(),
+                (rs, i) -> new com.pos.catalog.dto.response.VariantLookupDto(rs.getLong(1), rs.getLong(2), rs.getString(3),
+                        rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8),
+                        rs.getBigDecimal(9), rs.getBoolean(10)));
+    }
 }

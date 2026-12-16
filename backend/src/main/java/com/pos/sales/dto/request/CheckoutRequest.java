@@ -25,4 +25,8 @@ public record CheckoutRequest(
         @Size(max = 200) String overrideToken,
         @Size(max = 500) String notes,
         @jakarta.validation.constraints.Min(0) Integer redeemPoints,
-        @Size(max = 200) String reservedOverrideToken) {}
+        @Size(max = 200) String reservedOverrideToken,
+        /** Set by a till that made this sale while it couldn't reach the server: when it happened. */
+        java.time.LocalDateTime offlineAt,
+        /** The number printed on the offline receipt, e.g. OFF-7-0003. */
+        @Size(max = 40) String offlineRef) {}
