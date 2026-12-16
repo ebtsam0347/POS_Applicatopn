@@ -51,6 +51,17 @@ public class AuthController {
         }
     }
 
+    public record SwitchBranchRequest(@jakarta.validation.constraints.NotNull Long branchId) {}
+
+    @Operation(summary = "Work in another of your branches (new session; the refresh cookie is replaced)")
+    @PostMapping("/branch")
+    public AuthResponse switchBranch(@Valid @RequestBody SwitchBranchRequest body, HttpServletRequest req,
+            HttpServletResponse res) {
+        AuthService.Result r = auth.switchBranch(body.branchId(), readCookie(req));
+        cookies.set(res, r.refreshToken());
+        return r.body();
+    }
+
     @Operation(summary = "Sign out this device")
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)

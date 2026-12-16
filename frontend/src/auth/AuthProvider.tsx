@@ -6,6 +6,8 @@ import type { AuthResponse, AuthState, Me } from './types';
 type AuthContextValue = AuthState & {
   login: (username: string, password: string, branchId?: number) => Promise<Me>;
   logout: () => Promise<void>;
+  /** Work in another of the user's branches; every screen reloads its data. */
+  switchBranch: (branchId: number) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
 };
 
@@ -54,6 +56,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         queryClient.clear();
         setState({ status: 'guest', user: null });
       }
+    },
+    switchBranch: async (branchId) => {
+      const r = await http.post<AuthResponse>('/auth/branch', { branchId });
+      queryClient.clear();
+      apply(r);
     },
     changePassword: async (currentPassword, newPassword) => {
       apply(await http.post<AuthResponse>('/auth/me/password', { currentPassword, newPassword }));

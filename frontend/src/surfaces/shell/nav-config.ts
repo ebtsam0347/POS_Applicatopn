@@ -1,4 +1,5 @@
 import {
+  ArrowRightLeft,
   BookOpen,
   Globe,
   RefreshCw,
@@ -110,6 +111,7 @@ export const navGroups: NavGroup[] = [
       { key: 'purchases', label: 'Purchases', icon: PackagePlus, to: '/inventory/purchases', permission: 'inventory.purchases.read' },
       { key: 'returns', label: 'Returns to suppliers', icon: PackageMinus, to: '/inventory/returns', permission: 'inventory.purchases.read' },
       { key: 'adjustments', label: 'Adjustments', icon: SlidersHorizontal, to: '/inventory/adjustments', permission: 'inventory.adjustments.write' },
+      { key: 'transfers', label: 'Transfers', icon: ArrowRightLeft, to: '/inventory/transfers', permission: 'inventory.stock.read' },
       { key: 'counts', label: 'Stock counts', icon: ClipboardCheck, to: '/inventory/counts', permission: 'inventory.adjustments.write' },
       { key: 'supplier-payments', label: 'Supplier payments', icon: HandCoins, to: '/inventory/supplier-payments', permission: 'accounting.payments.write' },
       { key: 'supplier-balances', label: 'What we owe', icon: Receipt, to: '/suppliers/balances', permission: 'party.suppliers.read' },

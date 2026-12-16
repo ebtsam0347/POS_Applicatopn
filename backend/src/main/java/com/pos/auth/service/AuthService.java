@@ -85,6 +85,28 @@ public class AuthService {
         return new Result(response(u, rotated.session()), rotated.refreshToken());
     }
 
+    /**
+     * Moves the signed-in user to another of their branches: a new session for that
+     * branch replaces the current one (the old refresh token stops working).
+     */
+    @Transactional
+    public Result switchBranch(long branchId, String rawRefreshToken) {
+        CurrentUser cu = CurrentUserHolder.require();
+        User u = requireUser(cu.id());
+        Branch branch = access.pickBranch(u, branchId);
+        if (branch == null) throw ApiException.forbidden("NO_BRANCH", "You can't work in that branch.");
+        if (rawRefreshToken != null && !rawRefreshToken.isBlank()) {
+            Session old = sessions.findByToken(rawRefreshToken);
+            if (old != null && old.getRevokedAt() == null && old.getUserId().equals(u.getId())) {
+                sessions.revoke(old, "BRANCH_SWITCH");
+            }
+        }
+        SessionService.Created created = sessions.create(u.getId(), branch.getId());
+        audit.record(u.getUsername(), "branch.switched", "user", u.getId(), null,
+                Map.of("from", cu.branchId(), "to", branch.getCode()));
+        return new Result(response(u, created.session()), created.refreshToken());
+    }
+
     @Transactional
     public void logout(String rawRefreshToken) {
         if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
