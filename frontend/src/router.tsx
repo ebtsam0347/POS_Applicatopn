@@ -45,6 +45,9 @@ import { SalesReportPage } from './pages/reports/SalesReportPage';
 import { StatementPage } from './pages/reports/StatementPage';
 import { StockReportPage } from './pages/reports/StockReportPage';
 import { CustomersOwingPage } from './pages/reports/CustomersOwingPage';
+import { OpeningBalancesPage } from './pages/setup/OpeningBalancesPage';
+import { YearEndPage } from './pages/setup/YearEndPage';
+import { GoLivePage } from './pages/setup/GoLivePage';
 
 export type RouterContext = { auth: AuthState };
 
@@ -191,6 +194,10 @@ const balanceSheetRoute = inv('/reports/balance-sheet', 'accounting.reports.read
 const stockReportRoute = inv('/reports/stock', 'reports.stock.read', StockReportPage);
 const owingRoute = inv('/reports/customers-owing', 'reports.sales.read', CustomersOwingPage);
 
+const openingRoute = inv('/setup/opening', 'accounting.opening.write', OpeningBalancesPage);
+const yearEndRoute = inv('/accounts/year-end', 'accounting.reports.read', YearEndPage);
+const goLiveRoute = inv('/setup/go-live', 'settings.write', GoLivePage);
+
 /** The till is full screen (no sidebar) but has the same sign-in and permission guards. */
 const tillRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -210,7 +217,7 @@ const routeTree = rootRoute.addChildren([
   appRoute.addChildren([
     dashboardRoute, accountRoute, usersRoute, rolesRoute, branchesRoute, settingsRoute, auditRoute,
     productsRoute, labelsRoute, importRoute, categoriesRoute, customersRoute, suppliersRoute, salesmenRoute,
-    salesReportRoute, pnlRoute, balanceSheetRoute, stockReportRoute, owingRoute,
+    salesReportRoute, pnlRoute, balanceSheetRoute, stockReportRoute, owingRoute, openingRoute, yearEndRoute, goLiveRoute,
     chartRoute, journalRoute, voucherRoute, ledgerRoute, trialBalanceRoute, periodsRoute, paymentMethodsRoute,
     stockRoute, purchasesRoute, newPurchaseRoute, returnsRoute, newReturnRoute, adjustmentsRoute, newAdjustmentRoute,
     countsRoute, supplierPaymentsRoute, supplierBalancesRoute, invoicesRoute, shiftsRoute,

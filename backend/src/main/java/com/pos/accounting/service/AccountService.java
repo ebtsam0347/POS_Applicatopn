@@ -52,6 +52,12 @@ public class AccountService {
         return repo.findById(id).orElseThrow(() -> ApiException.notFound("ACCOUNT_NOT_FOUND", "Account not found."));
     }
 
+    /** Every account, by code. */
+    @Transactional(readOnly = true)
+    public List<Account> all() {
+        return repo.findAllByOrderByCodeAsc();
+    }
+
     /** For automatic postings (sales, purchases…). */
     @Transactional(readOnly = true)
     public Account bySystemKey(String key) {

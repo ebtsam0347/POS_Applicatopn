@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { App, Button, Card, Col, Form, Input, InputNumber, Row, Switch } from 'antd';
+import { App, Button, Card, Col, Form, Input, InputNumber, Row, Select, Switch } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { http } from '@/lib/http';
 import { errorMessage, formErrors } from '@/lib/api-error';
@@ -13,6 +13,7 @@ type Values = {
   maxDiscount: number;
   allowNegative: boolean;
   autoLock: number;
+  yearStart: number;
 };
 
 const KEYS: Record<keyof Values, string> = {
@@ -23,7 +24,11 @@ const KEYS: Record<keyof Values, string> = {
   maxDiscount: 'sales.cashier-max-discount-percent',
   allowNegative: 'inventory.allow-negative-stock',
   autoLock: 'security.auto-lock-minutes',
+  yearStart: 'accounting.year-start-month',
 };
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
+  'November', 'December'];
 
 export function SettingsPage() {
   const { message } = App.useApp();
@@ -42,6 +47,7 @@ export function SettingsPage() {
       maxDiscount: Number(s[KEYS.maxDiscount] ?? 10),
       allowNegative: s[KEYS.allowNegative] === 'true',
       autoLock: Number(s[KEYS.autoLock] ?? 10),
+      yearStart: Number(s[KEYS.yearStart] ?? 7),
     });
   }, [settings.data, form]);
 
@@ -94,6 +100,10 @@ export function SettingsPage() {
               <Form.Item name="autoLock" label="Lock an idle till screen after"
                 extra="The same user unlocks with their password.">
                 <InputNumber min={1} max={120} addonAfter="minutes" style={{ width: 200 }} />
+              </Form.Item>
+              <Form.Item name="yearStart" label="Financial year starts in"
+                extra="Pakistan's tax year starts in July. Change it before the first year-end close.">
+                <Select style={{ width: 200 }} options={MONTHS.map((m, i) => ({ value: i + 1, label: m }))} />
               </Form.Item>
             </Card>
           </Col>

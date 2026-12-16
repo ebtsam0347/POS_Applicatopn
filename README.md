@@ -181,3 +181,10 @@ Sidebar → **Reports**. Nothing is stored for reports; every figure is worked o
 - **Customers who owe** (`reports.sales.read`) — balances of the customer receivable account per customer, with credit limit, last bill and last payment.
 
 `branchId=0` means all branches and needs `branches.all`. Every page exports to CSV; the two statements also print on A4.
+
+## Starting on the system and closing a year (phase 7)
+
+1. **Admin → Go-live checklist** lists what is left: shop details on receipts, staff logins, products with prices, opening stock, opening balances, books balancing, a practice sale.
+2. **Opening stock**: count the shop and enter it under Stock → Adjustments → new (kind *Opening*), so pieces and cost agree.
+3. **Accounts → Opening balances** (`accounting.opening.write`): cash, bank, wallets and other accounts; what you owe each supplier; what each customer owes. It posts one entry; the difference lands in *Opening balance equity*. Stock, receivables and payables can't be typed in as plain accounts here. When every opening figure is in, **Move to capital** empties Opening balance equity into Owner's capital.
+4. **Accounts → Year-end close** (`accounting.year-end.close`, admin by default): once a financial year has ended (start month in Shop settings, July by default), *Close year* posts one entry on the last day that empties income and expense accounts into Retained earnings and owner's drawings into capital, then locks every month of the year. Profit & loss for that year still shows its figures (closing entries are left out of it); the balance sheet shows the profit under Retained earnings. *Undo* reverses it after the year's last month is reopened.

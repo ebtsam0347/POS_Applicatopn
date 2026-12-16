@@ -1,5 +1,8 @@
 import {
   BookOpen,
+  CalendarRange,
+  Rocket,
+  WalletCards,
   BarChart3,
   ChartPie,
   HandHeart,
@@ -132,6 +135,8 @@ export const navGroups: NavGroup[] = [
       { key: 'chart', label: 'Chart of accounts', icon: ListTree, to: '/accounts/chart', permission: 'accounting.accounts.read' },
       { key: 'payment-methods', label: 'Payment methods', icon: CreditCard, to: '/accounts/payment-methods', permission: 'accounting.accounts.read' },
       { key: 'periods', label: 'Months', icon: CalendarCheck, to: '/accounts/periods', permission: 'accounting.journals.read' },
+      { key: 'year-end', label: 'Year-end close', icon: CalendarRange, to: '/accounts/year-end', permission: 'accounting.reports.read' },
+      { key: 'opening', label: 'Opening balances', icon: WalletCards, to: '/setup/opening', permission: 'accounting.opening.write' },
     ],
   },
   {
@@ -141,6 +146,7 @@ export const navGroups: NavGroup[] = [
       { key: 'users', label: 'Users', icon: Users, to: '/admin/users', permission: 'auth.users.read' },
       { key: 'roles', label: 'Roles & permissions', icon: ShieldCheck, to: '/admin/roles', permission: 'auth.roles.read' },
       { key: 'branches', label: 'Branches', icon: Building2, to: '/admin/branches', permission: 'branches.manage' },
+      { key: 'go-live', label: 'Go-live checklist', icon: Rocket, to: '/setup/go-live', permission: 'settings.write' },
       { key: 'settings', label: 'Shop settings', icon: Settings, to: '/admin/settings', permission: 'settings.write' },
       { key: 'audit', label: 'Activity log', icon: ScrollText, to: '/admin/audit', permission: 'audit.read' },
     ],

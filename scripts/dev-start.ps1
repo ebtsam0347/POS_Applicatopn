@@ -42,6 +42,8 @@ if ($code -ne 0) { S 'FAIL: backend build, see logs\backend-build.log'; exit 1 }
 Push-Location (Join-Path $root 'frontend')
 & npm.cmd run build *> (Join-Path $logs 'frontend-build.log')
 $code = $LASTEXITCODE
+& npm.cmd run lint *> (Join-Path $logs 'frontend-lint.log')
+S "frontend lint exit=$LASTEXITCODE"
 Pop-Location
 S "frontend build exit=$code"
 if ($code -ne 0) { S 'FAIL: frontend build, see logs\frontend-build.log' }

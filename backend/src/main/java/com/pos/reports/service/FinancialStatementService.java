@@ -42,7 +42,7 @@ public class FinancialStatementService {
     public FinancialStatementDto profitAndLoss(LocalDate from, LocalDate to, Long branchId) {
         if (from.isAfter(to)) throw ApiException.badRequest("BAD_RANGE", "The start date is after the end date.");
         long branch = branch(branchId);
-        Map<Long, BigDecimal> net = movement(from, to, branch);
+        Map<Long, BigDecimal> net = movement(from, to, branch, true);
         Map<Long, Account> all = byId();
 
         List<Line> revenue = lines(all, net, a -> a.getType() == Account.Type.INCOME && !under(a, all, "4300"), true);
@@ -71,7 +71,7 @@ public class FinancialStatementService {
     @Transactional(readOnly = true)
     public FinancialStatementDto balanceSheet(LocalDate asOf, Long branchId) {
         long branch = branch(branchId);
-        Map<Long, BigDecimal> net = movement(LocalDate.of(1900, 1, 1), asOf, branch);
+        Map<Long, BigDecimal> net = movement(LocalDate.of(1900, 1, 1), asOf, branch, false);
         Map<Long, Account> all = byId();
 
         List<Line> assets = lines(all, net, a -> a.getType() == Account.Type.ASSET, false);
@@ -97,14 +97,21 @@ public class FinancialStatementService {
 
     // ------------------------------------------------------------------ helpers
 
-    /** Debit minus credit per account between two dates (0 branch = all branches). */
-    private Map<Long, BigDecimal> movement(LocalDate from, LocalDate to, long branch) {
+    /**
+     * Debit minus credit per account between two dates (0 branch = all branches).
+     * withoutYearEnd leaves out year-end closing entries (and their reversals), so a
+     * closed year's profit and loss still shows its income and expenses.
+     */
+    private Map<Long, BigDecimal> movement(LocalDate from, LocalDate to, long branch, boolean withoutYearEnd) {
         Map<Long, BigDecimal> out = new HashMap<>();
         jdbc.query("""
-                select account_id, sum(debit) - sum(credit) from accounting.journal_lines
-                where entry_date between :from and :to and (:b = 0 or branch_id = :b)
-                group by account_id""",
-                new MapSqlParameterSource("from", from).addValue("to", to).addValue("b", branch),
+                select l.account_id, sum(l.debit) - sum(l.credit)
+                from accounting.journal_lines l join accounting.journal_entries e on e.id = l.entry_id
+                where l.entry_date between :from and :to and (:b = 0 or l.branch_id = :b)
+                  and (not :nye or (e.source_type <> 'YEAR_END' and not exists (
+                       select 1 from accounting.journal_entries o where o.id = e.reversal_of_id and o.source_type = 'YEAR_END')))
+                group by l.account_id""",
+                new MapSqlParameterSource("from", from).addValue("to", to).addValue("b", branch).addValue("nye", withoutYearEnd),
                 rs -> {
                     out.put(rs.getLong(1), rs.getBigDecimal(2));
                 });
