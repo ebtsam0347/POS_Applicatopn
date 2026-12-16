@@ -56,6 +56,14 @@ export function Receipt({ invoice: inv }: { invoice: Invoice }) {
             <div className="row"><span>Change</span><span>{amount(inv.changeDue, false)}</span></div>
           </>
         )}
+        {inv.loyalty && (inv.loyalty.earned > 0 || inv.loyalty.redeemed > 0) && (
+          <>
+            <hr />
+            {inv.loyalty.redeemed > 0 && <div className="row"><span>Points used</span><span>{inv.loyalty.redeemed}</span></div>}
+            {inv.loyalty.earned > 0 && <div className="row"><span>Points earned</span><span>{inv.loyalty.earned}</span></div>}
+            <div className="row"><span>Points balance</span><span>{inv.loyalty.balance}</span></div>
+          </>
+        )}
         <hr />
         {inv.shop.footer && <div className="c">{inv.shop.footer}</div>}
         {barcode && <div dangerouslySetInnerHTML={{ __html: barcode }} />}

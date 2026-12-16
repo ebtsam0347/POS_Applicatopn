@@ -63,6 +63,8 @@ public class CheckoutService {
 
     static final String DISCOUNT_PERMISSION = "sales.discounts.override";
     static final String DISCOUNT_ACTION = "sale.discount";
+    static final String RESERVED_PERMISSION = "online.orders.write";
+    static final String RESERVED_ACTION = "sale.online-reserved";
 
     private final InvoiceRepository invoices;
     private final InvoiceLineRepository lines;
@@ -80,6 +82,8 @@ public class CheckoutService {
     private final SalesPosting posting;
     private final SalesQueryService query;
     private final AuditService audit;
+    private final LoyaltyService loyalty;
+    private final com.pos.online.service.OnlineReservations reservations;
 
     private record Priced(SaleLineRequest req, VariantInfo.Info item, BigDecimal gross, BigDecimal lineDiscount) {}
 
@@ -122,6 +126,14 @@ public class CheckoutService {
         }
         BigDecimal afterLines = gross.subtract(lineDiscounts);
         BigDecimal billDiscount = discount(req.billDiscountAmount(), req.billDiscountPercent(), afterLines, "the bill");
+        // Points spent are a bill discount too, but they don't count against the cashier's limit.
+        int redeemPoints = req.redeemPoints() == null ? 0 : req.redeemPoints();
+        BigDecimal pointsValue = loyalty.redeemValue(customer == null ? null : customer.getId(), redeemPoints);
+        if (pointsValue.compareTo(afterLines.subtract(billDiscount)) > 0) {
+            throw ApiException.unprocessable("LOYALTY_TOO_MUCH", "The points are worth more than the bill; use fewer.");
+        }
+        BigDecimal limitedDiscount = lineDiscounts.add(billDiscount);
+        billDiscount = billDiscount.add(pointsValue);
         BigDecimal discount = lineDiscounts.add(billDiscount);
         BigDecimal exact = gross.subtract(discount);
         BigDecimal total = roundTo(exact, settings.getInt("sales.round-to", 1));
@@ -129,8 +141,8 @@ public class CheckoutService {
 
         // ---- discount limit
         String approvedBy = null;
-        if (discount.signum() > 0 && gross.signum() > 0) {
-            BigDecimal percent = discount.multiply(BigDecimal.valueOf(100)).divide(gross, 2, RoundingMode.HALF_UP);
+        if (limitedDiscount.signum() > 0 && gross.signum() > 0) {
+            BigDecimal percent = limitedDiscount.multiply(BigDecimal.valueOf(100)).divide(gross, 2, RoundingMode.HALF_UP);
             BigDecimal max = BigDecimal.valueOf(settings.getInt("sales.cashier-max-discount-percent", 10));
             if (percent.compareTo(max) > 0 && !user.hasPermission(DISCOUNT_PERMISSION)) {
                 if (req.overrideToken() == null || req.overrideToken().isBlank()) {
@@ -188,6 +200,25 @@ public class CheckoutService {
         }
         BigDecimal change = tendered.subtract(total);
         if (onAccount.signum() > 0) checkCreditLimit(customer, onAccount);
+
+        // ---- pieces held for online orders stay for them unless a manager says so
+        Map<Long, Integer> wanted = new LinkedHashMap<>();
+        priced.forEach(p -> wanted.merge(p.item().variantId(), p.req().qty(), Integer::sum));
+        Map<Long, Integer> held = reservations.reserved(shift.getBranchId(), wanted.keySet());
+        List<String> short_ = new ArrayList<>();
+        for (Map.Entry<Long, Integer> w : wanted.entrySet()) {
+            int h = held.getOrDefault(w.getKey(), 0);
+            if (h > 0 && stock.peek(shift.getBranchId(), w.getKey()).qty() - w.getValue() < h) {
+                short_.add(items.get(w.getKey()).label() + " (" + h + " held)");
+            }
+        }
+        if (!short_.isEmpty() && !user.hasPermission(RESERVED_PERMISSION)) {
+            if (req.reservedOverrideToken() == null || req.reservedOverrideToken().isBlank()) {
+                throw ApiException.conflict("ONLINE_RESERVED", "Held for online orders not yet packed: "
+                        + String.join(", ", short_) + ". A manager can allow selling them here.");
+            }
+            overrides.consume(req.reservedOverrideToken(), RESERVED_PERMISSION, RESERVED_ACTION);
+        }
 
         // ---- save the bill
         Invoice inv = new Invoice();
@@ -289,11 +320,14 @@ public class CheckoutService {
 
         inv.setJournalEntryId(posting.sale(inv, saved, stockValue, customer == null ? null : customer.getName()).getId());
         invoices.saveAndFlush(inv);
+        loyalty.recordSale(inv.getId(), inv.getCustomerId(), total, redeemPoints);
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("number", inv.getInvoiceNo());
         details.put("total", total);
         details.put("discount", discount);
         if (approvedBy != null) details.put("discountApprovedBy", approvedBy);
+        if (redeemPoints > 0) details.put("pointsRedeemed", redeemPoints);
+        if (!short_.isEmpty()) details.put("soldOnlineReserved", String.join(", ", short_));
         audit.record("sale.posted", "invoice", inv.getId(), null, details);
         return query.invoice(inv.getId());
     }

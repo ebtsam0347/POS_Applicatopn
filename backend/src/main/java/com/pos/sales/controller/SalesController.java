@@ -18,6 +18,7 @@ import com.pos.sales.dto.response.InvoiceSummaryDto;
 import com.pos.sales.dto.response.ShiftDto;
 import com.pos.sales.dto.response.ShiftSummaryDto;
 import com.pos.sales.dto.response.TillDto;
+import com.pos.sales.service.LoyaltyService;
 import com.pos.sales.service.CheckoutService;
 import com.pos.sales.service.CustomerAccountService;
 import com.pos.sales.service.ReturnService;
@@ -50,6 +51,7 @@ public class SalesController {
     private final SalesQueryService query;
     private final ReturnService returns;
     private final CustomerAccountService accounts;
+    private final LoyaltyService loyalty;
 
     // ------------------------------------------------------------ till
 
@@ -115,6 +117,23 @@ public class SalesController {
     @RequirePermission("sales.invoices.write")
     public CreditNoteDto creditNote(@PathVariable String noteNo) {
         return accounts.creditNote(noteNo);
+    }
+
+    @Operation(summary = "A customer's loyalty points and their history")
+    @GetMapping("/sales/customers/{id}/loyalty")
+    @RequirePermission("party.customers.read")
+    public LoyaltyService.Account loyalty(@PathVariable long id) {
+        return loyalty.account(id);
+    }
+
+    public record AdjustPoints(int points, @jakarta.validation.constraints.NotBlank
+            @jakarta.validation.constraints.Size(max = 200) String note) {}
+
+    @Operation(summary = "Add or take off points by hand (a manager)")
+    @PostMapping("/sales/customers/{id}/loyalty")
+    @RequirePermission("sales.discounts.override")
+    public LoyaltyService.Account adjustPoints(@PathVariable long id, @jakarta.validation.Valid @RequestBody AdjustPoints req) {
+        return loyalty.adjust(id, req.points(), req.note().trim());
     }
 
     @Operation(summary = "What a customer owes on account")

@@ -14,6 +14,10 @@ type Values = {
   allowNegative: boolean;
   autoLock: number;
   yearStart: number;
+  loyaltyOn: boolean;
+  pointsPer100: number;
+  pointValue: number;
+  minRedeem: number;
 };
 
 const KEYS: Record<keyof Values, string> = {
@@ -25,6 +29,10 @@ const KEYS: Record<keyof Values, string> = {
   allowNegative: 'inventory.allow-negative-stock',
   autoLock: 'security.auto-lock-minutes',
   yearStart: 'accounting.year-start-month',
+  loyaltyOn: 'loyalty.enabled',
+  pointsPer100: 'loyalty.points-per-100',
+  pointValue: 'loyalty.point-value',
+  minRedeem: 'loyalty.min-redeem',
 };
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
@@ -48,6 +56,10 @@ export function SettingsPage() {
       allowNegative: s[KEYS.allowNegative] === 'true',
       autoLock: Number(s[KEYS.autoLock] ?? 10),
       yearStart: Number(s[KEYS.yearStart] ?? 7),
+      loyaltyOn: s[KEYS.loyaltyOn] === 'true',
+      pointsPer100: Number(s[KEYS.pointsPer100] ?? 1),
+      pointValue: Number(s[KEYS.pointValue] ?? 1),
+      minRedeem: Number(s[KEYS.minRedeem] ?? 100),
     });
   }, [settings.data, form]);
 
@@ -104,6 +116,23 @@ export function SettingsPage() {
               <Form.Item name="yearStart" label="Financial year starts in"
                 extra="Pakistan's tax year starts in July. Change it before the first year-end close.">
                 <Select style={{ width: 200 }} options={MONTHS.map((m, i) => ({ value: i + 1, label: m }))} />
+              </Form.Item>
+            </Card>
+          </Col>
+          <Col xs={24} lg={12}>
+            <Card title="Loyalty points">
+              <Form.Item name="loyaltyOn" label="Give customers points" valuePropName="checked"
+                extra="Points are earned on bills with a customer picked, and spent at the till as a discount.">
+                <Switch />
+              </Form.Item>
+              <Form.Item name="pointsPer100" label="Points for every Rs 100 of a bill">
+                <InputNumber min={1} max={100} style={{ width: 160 }} />
+              </Form.Item>
+              <Form.Item name="pointValue" label="One point is worth">
+                <InputNumber min={1} max={100} addonBefore="Rs" style={{ width: 160 }} />
+              </Form.Item>
+              <Form.Item name="minRedeem" label="Fewest points that can be used at once">
+                <InputNumber min={1} max={100000} style={{ width: 160 }} />
               </Form.Item>
             </Card>
           </Col>

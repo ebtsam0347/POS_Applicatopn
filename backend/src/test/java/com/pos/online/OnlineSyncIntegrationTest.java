@@ -274,6 +274,31 @@ class OnlineSyncIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
+    void theTillCannotSellPiecesHeldForAnOnlineOrder() throws Exception {
+        String admin = adminToken();
+        Object[] item = linkedItem(admin);
+        long variant = (Long) item[0];
+        String id = "gid://shopify/Order/" + System.nanoTime();
+        orders.clear();
+        orders.add(order(id, "#h" + SEQ.incrementAndGet(), (String) item[1], 2, false, null, null, false));
+        pull(admin);
+
+        String cashier = readyUser("CASHIER");
+        mvc.perform(post("/sales/shifts").header("Authorization", "Bearer " + cashier)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"openingCash\":0}")).andExpect(status().isCreated());
+        java.util.function.IntFunction<String> sale = qty -> "{\"idempotencyKey\":\"" + java.util.UUID.randomUUID()
+                + "\",\"lines\":[{\"variantId\":" + variant + ",\"qty\":" + qty + "}],"
+                + "\"payments\":[{\"methodCode\":\"CASH\",\"amount\":" + (qty * 2500) + "}]}";
+        // 10 on the shelf, 2 held: 8 can go, the 9th can't
+        mvc.perform(post("/sales/invoices").header("Authorization", "Bearer " + cashier)
+                .contentType(MediaType.APPLICATION_JSON).content(sale.apply(8))).andExpect(status().isCreated());
+        mvc.perform(post("/sales/invoices").header("Authorization", "Bearer " + cashier)
+                .contentType(MediaType.APPLICATION_JSON).content(sale.apply(1)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ONLINE_RESERVED"));
+        assertThat(shelf(variant)).isEqualTo(2);
+    }
+
+    @Test
     void cashierCannotRunTheSync() throws Exception {
         String cashier = readyUser("CASHIER");
         mvc.perform(post("/online/sync/orders").header("Authorization", "Bearer " + cashier)).andExpect(status().isForbidden());

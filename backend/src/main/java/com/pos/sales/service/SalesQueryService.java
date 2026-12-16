@@ -49,7 +49,9 @@ public class SalesQueryService {
         return new TillDto(shift, branchName(u.branchId()), pm, sm,
                 BigDecimal.valueOf(settings.getInt("sales.cashier-max-discount-percent", 10)),
                 settings.getInt("sales.round-to", 1), u.hasPermission(CheckoutService.DISCOUNT_PERMISSION), shop(),
-                cashAccounts());
+                cashAccounts(), new TillDto.Loyalty(settings.getBoolean("loyalty.enabled", false),
+                        settings.getInt("loyalty.points-per-100", 1), settings.getInt("loyalty.point-value", 1),
+                        settings.getInt("loyalty.min-redeem", 100)));
     }
 
     @Transactional(readOnly = true)
@@ -103,7 +105,19 @@ public class SalesQueryService {
                 (String) r.get("discount_approved_by"), (String) r.get("notes"), longOrNull(r.get("journal_entry_id")),
                 lines, pays, shop(),
                 r.get("voided_at") == null ? null : ((java.sql.Timestamp) r.get("voided_at")).toLocalDateTime(),
-                (String) r.get("voided_by"), (String) r.get("void_reason"), returns, shiftOpen);
+                (String) r.get("voided_by"), (String) r.get("void_reason"), returns, shiftOpen, loyalty(id, longOrNull(r.get("customer_id"))));
+    }
+
+    private InvoiceDto.Loyalty loyalty(long invoiceId, Long customerId) {
+        if (customerId == null) return null;
+        Map<String, Object> m = jdbc.queryForMap("""
+                select coalesce(sum(points) filter (where kind = 'EARN'), 0) as earned,
+                       coalesce(-sum(points) filter (where kind = 'REDEEM'), 0) as redeemed
+                from party.loyalty_entries where invoice_id = :i""", new MapSqlParameterSource("i", invoiceId));
+        Integer balance = jdbc.queryForObject("select coalesce(sum(points), 0) from party.loyalty_entries where customer_id = :c",
+                new MapSqlParameterSource("c", customerId), Integer.class);
+        return new InvoiceDto.Loyalty(((Number) m.get("earned")).intValue(), ((Number) m.get("redeemed")).intValue(),
+                balance == null ? 0 : balance);
     }
 
     /** Bills of the caller's branch, newest first. q matches the bill number or the customer's name/phone. */

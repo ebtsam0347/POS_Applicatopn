@@ -92,6 +92,7 @@ public class ReturnService {
     private final CustomerRepository customers;
     private final AuditService audit;
     private final NamedParameterJdbcTemplate jdbc;
+    private final LoyaltyService loyalty;
 
     @Transactional
     public ReturnDto returnItems(ReturnRequest req) {
@@ -253,6 +254,7 @@ public class ReturnService {
         r.setCostTotal(costTotal);
         r.setJournalEntryId(posting.saleReturn(r, refundAccount, partyCustomer, stockValue).getId());
         returns.saveAndFlush(r);
+        loyalty.recordReturn(inv.getId(), inv.getCustomerId(), inv.getTotal(), total, r.getId());
         audit.record("sale.returned", "return", r.getId(), r.getReason(), Map.of("number", r.getReturnNo(),
                 "bill", inv.getInvoiceNo(), "refund", method, "total", total));
         return returnDto(r.getId());
@@ -307,6 +309,7 @@ public class ReturnService {
         inv.setVoidReason(reason);
         inv.setVoidEntryId(reversal);
         invoices.saveAndFlush(inv);
+        loyalty.recordVoid(inv.getId(), inv.getCustomerId());
         audit.record("sale.voided", "invoice", inv.getId(), reason, Map.of("number", inv.getInvoiceNo(),
                 "total", inv.getTotal(), "approvedBy", approvedBy));
         return query.invoice(inv.getId());

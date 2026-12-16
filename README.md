@@ -207,3 +207,9 @@ What runs (outbound calls only; the shop PC needs no public address):
 **COD and payouts (8b)** — Online store → COD and payouts. Delivered cash-on-delivery orders wait on *Courier COD receivable*, paid-online orders on *Payment gateway receivable*. When a courier remits (or a gateway pays out), tick the orders it covers, enter what it kept as charges and the account the money came into: Dr that account, Dr Courier charges / Gateway fees, Cr the receivable for the orders' total. An order is paid for once. The page shows what is still owed and what has waited more than 7 days.
 
 The **Sales report** adds online orders delivered in the period (by delivery date, less returns; delivery charges shown on their own): net sales and profit for Shop and Online side by side, plus open orders and unpaid COD and payouts.
+
+## Loyalty points, WhatsApp receipt, online stock at the till (phase 10a)
+
+- **Loyalty** (Shop settings → Loyalty points; off by default): a bill with a customer earns *points per Rs 100* of its total. At the till, with the customer picked, the cashier types how many points to use (at least the minimum); each point takes *point value* rupees off the bill as a discount (Discounts allowed). Points are the customer's own, so they don't count against the cashier's discount limit. A return takes back the points its share of the bill earned; a void undoes everything the bill did. The receipt shows points used, earned and the balance. A manager can add or take off points (`POST /sales/customers/{id}/loyalty`).
+- **WhatsApp receipt**: after a sale, and on any bill under Bills, *WhatsApp* opens WhatsApp with the receipt typed in for the customer's number (or one typed in). Nothing is sent until the cashier presses send.
+- **Online orders at the till**: pieces held for online orders not yet packed can't be sold at the counter (the shelf would run out before the parcel is packed). A manager (`online.orders.write`) can allow it at the till.

@@ -6,7 +6,8 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
-  ArrowLeft, Barcode, CheckCircle2, Clock, Minus, Percent, Plus, Printer, ReceiptText, ScanLine, Trash2, UserPlus, X,
+  ArrowLeft, Barcode, CheckCircle2, Clock, MessageCircle, Minus, Percent, Plus, Printer, ReceiptText, ScanLine, Star, Trash2,
+  UserPlus, X,
 } from 'lucide-react';
 import dayjs from 'dayjs';
 import { useAuth, useCan } from '@/auth';
@@ -22,6 +23,7 @@ import type { Page } from '@/pages/admin/api';
 import { OpenShiftCard, ShiftDrawer, SummaryBody } from './ShiftPanels';
 import { ManagerApproval } from './ManagerApproval';
 import { Receipt, printReceipt } from './Receipt';
+import { WhatsAppButton } from './WhatsApp';
 import { HoldButtons, TakePaymentButton, TillReturnButton, loadHeld, saveHeld, type HeldBill } from './TillExtras';
 import { round2, roundTo, salesApi, type Customer, type Invoice, type ShiftSummary, type Till } from './api';
 
@@ -137,6 +139,9 @@ function Register({ till }: { till: Till }) {
   const [idemKey, setIdemKey] = useState(newKey);
   const [busy, setBusy] = useState(false);
   const [approval, setApproval] = useState<string | null>(null);
+  const [reservedApproval, setReservedApproval] = useState<string | null>(null);
+  const discountToken = useRef<string | undefined>(undefined);
+  const [redeem, setRedeem] = useState<number | null>(null);
   const [done, setDone] = useState<Invoice | null>(null);
   const [error, setError] = useState<string | null>(null);
   const scanRef = useRef<{ focus: () => void } | null>(null);
@@ -151,12 +156,18 @@ function Register({ till }: { till: Till }) {
   const afterLines = round2(gross - lineDisc);
   const billDiscount = billDisc.amount ? Math.min(round2(billDisc.amount), afterLines)
     : billDisc.percent ? Math.min(round2((afterLines * billDisc.percent) / 100), afterLines) : 0;
-  const discount = round2(lineDisc + billDiscount);
+  const loyaltyOn = till.loyalty.enabled && !!customer;
+  const points = useQuery({ queryKey: ['loyalty', customer?.id], queryFn: () => salesApi.loyalty(customer!.id), enabled: loyaltyOn });
+  const pointsBalance = points.data?.balance ?? 0;
+  const pointsValue = loyaltyOn ? round2((redeem ?? 0) * till.loyalty.pointValue) : 0;
+  const maxRedeem = Math.max(0, Math.min(pointsBalance, Math.floor((afterLines - billDiscount) / till.loyalty.pointValue)));
+  const discount = round2(lineDisc + billDiscount + pointsValue);
   const exact = round2(gross - discount);
   const total = roundTo(exact, till.roundTo);
   const roundOff = round2(total - exact);
   const pieces = lines.reduce((s, l) => s + l.qty, 0);
-  const discountPct = gross > 0 ? (discount * 100) / gross : 0;
+  // Points are the customer's own; only shop discounts count against the cashier's limit.
+  const discountPct = gross > 0 ? ((discount - pointsValue) * 100) / gross : 0;
   const overLimit = discountPct > till.maxDiscountPercent + 1e-9;
 
   const methodOf = (code: string) => till.paymentMethods.find((m) => m.code === code);
@@ -174,7 +185,11 @@ function Register({ till }: { till: Till }) {
   const change = round2(Math.max(0, tendered - total));
   const due = round2(Math.max(0, total - tendered));
   const needsCustomer = payments.some((p) => methodOf(p.methodCode)?.kind === 'CREDIT') && !customer;
+  const redeemProblem = !loyaltyOn || !redeem ? null
+    : redeem < till.loyalty.minRedeem ? `Use at least ${till.loyalty.minRedeem} points`
+    : redeem > pointsBalance ? `Only ${pointsBalance} points` : redeem > maxRedeem ? 'Too many points for this bill' : null;
   const payProblem = lines.length === 0 ? 'Scan an item to start'
+    : redeemProblem ? redeemProblem
     : due > 0 ? `Rs ${amount(due, false)} still due`
     : nonCash > total ? 'Only cash can give change'
     : needsCustomer ? 'Pick the customer for a sale on account' : null;
@@ -190,14 +205,17 @@ function Register({ till }: { till: Till }) {
   }, []);
 
   const reset = useCallback(() => {
-    setLines([]); setBillDisc({}); setCustomer(null); setSalesmanId(undefined); setMode('single');
+    setLines([]); setBillDisc({}); setCustomer(null); setSalesmanId(undefined); setMode('single'); setRedeem(null);
+    discountToken.current = undefined;
     setMethod(till.paymentMethods[0]?.code ?? 'CASH'); setReceived(null); setReference(''); setSplit([]);
     setIdemKey(newKey()); setError(null);
     setTimeout(() => scanRef.current?.focus(), 0);
   }, [till.paymentMethods]);
 
-  const pay = useCallback(async (overrideToken?: string) => {
+  const pay = useCallback(async (tokens?: { discount?: string; reserved?: string }) => {
     if (payProblem || busy) return;
+    if (tokens?.discount) discountToken.current = tokens.discount;
+    const overrideToken = discountToken.current;
     if (overLimit && !till.canOverrideDiscount && !overrideToken) {
       setApproval(`The discount is ${discountPct.toFixed(1)}%, above your limit of ${till.maxDiscountPercent}%.`);
       return;
@@ -214,6 +232,8 @@ function Register({ till }: { till: Till }) {
         billDiscountPercent: billDisc.percent,
         payments,
         overrideToken,
+        redeemPoints: loyaltyOn && redeem ? redeem : undefined,
+        reservedOverrideToken: tokens?.reserved,
       });
       setDone(inv);
       reset();
@@ -222,11 +242,13 @@ function Register({ till }: { till: Till }) {
       setTimeout(printReceipt, 50);
     } catch (e) {
       if (e instanceof ApiError && e.code === 'DISCOUNT_NEEDS_APPROVAL') setApproval(e.message);
+      else if (e instanceof ApiError && e.code === 'ONLINE_RESERVED') setReservedApproval(e.message);
       else setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
-  }, [payProblem, busy, overLimit, till, discountPct, idemKey, customer, salesmanId, lines, billDisc, payments, reset, qc]);
+  }, [payProblem, busy, overLimit, till, discountPct, idemKey, customer, salesmanId, lines, billDisc, payments, reset, qc,
+    loyaltyOn, redeem]);
 
   const hold = useCallback(() => {
     if (!lines.length) return;
@@ -302,7 +324,10 @@ function Register({ till }: { till: Till }) {
             <HoldButtons held={held} canHold={lines.length > 0} onHold={hold} onRecall={recall} />
             <DiscountButton label="Bill discount" value={billDisc} onChange={setBillDisc} max={afterLines} disabled={!lines.length} />
             {done && (
-              <Button icon={<Printer size={16} />} onClick={() => printReceipt()}>Reprint {done.invoiceNo}</Button>
+              <>
+                <Button icon={<Printer size={16} />} onClick={() => printReceipt()}>Reprint {done.invoiceNo}</Button>
+                <WhatsAppButton invoice={done} icon={<MessageCircle size={16} />} />
+              </>
             )}
             <div style={{ flex: 1 }} />
             <Button danger disabled={!lines.length} onClick={reset}>Clear <KbdHint keys="Esc" style={{ marginLeft: 6 }} /></Button>
@@ -315,20 +340,38 @@ function Register({ till }: { till: Till }) {
         <div style={{ ...card, padding: 16, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
           <div>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>Customer</Typography.Text>
-            <CustomerPicker value={customer} onChange={setCustomer} canAdd={canAddCustomer} />
+            <CustomerPicker value={customer} onChange={(c) => { setCustomer(c); setRedeem(null); }} canAdd={canAddCustomer} />
           </div>
           <div>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>Salesman</Typography.Text>
             <Select allowClear value={salesmanId} onChange={setSalesmanId} placeholder="None" style={{ width: '100%' }}
               options={till.salesmen.map((s) => ({ value: s.id, label: s.name }))} />
           </div>
+          {loyaltyOn && (
+            <Flex align="center" gap={8} wrap style={{ gridColumn: '1 / -1' }}>
+              <Star size={16} color={token.colorWarning} />
+              <Typography.Text>{points.isLoading ? '…' : <><strong>{pointsBalance}</strong> points
+                <Typography.Text type="secondary"> (Rs {amount(pointsBalance * till.loyalty.pointValue, false)})</Typography.Text></>}</Typography.Text>
+              <div style={{ flex: 1 }} />
+              {pointsBalance >= till.loyalty.minRedeem && maxRedeem >= till.loyalty.minRedeem && (
+                <>
+                  <InputNumber size="small" min={0} max={maxRedeem} precision={0} placeholder="Use points" value={redeem}
+                    onChange={setRedeem} style={{ width: 110 }} />
+                  <Button size="small" onClick={() => setRedeem(maxRedeem)}>Use all</Button>
+                </>
+              )}
+            </Flex>
+          )}
         </div>
 
         <div style={{ ...card, padding: 20, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <Row label={`Subtotal · ${pieces} piece${pieces === 1 ? '' : 's'}`} value={rupees(gross)} />
-          {discount > 0 && (
+          {pointsValue > 0 && (
+            <Row label={`Points used · ${redeem}`} value={<span style={{ color: token.colorSuccess }}>−{rupees(pointsValue)}</span>} />
+          )}
+          {discount - pointsValue > 0 && (
             <Row label={<>Discount {overLimit && <Typography.Text type="warning" style={{ fontSize: 12 }}>· needs approval</Typography.Text>}</>}
-              value={<span style={{ color: token.colorSuccess }}>−{rupees(discount)}</span>} />
+              value={<span style={{ color: token.colorSuccess }}>−{rupees(round2(discount - pointsValue))}</span>} />
           )}
           {roundOff !== 0 && <Row label="Rounding" value={`${roundOff > 0 ? '+' : '−'}${rupees(Math.abs(roundOff))}`} />}
           <div style={{ height: 1, background: token.colorBorderSecondary, margin: '4px 0' }} />
@@ -399,7 +442,10 @@ function Register({ till }: { till: Till }) {
 
       <ManagerApproval open={!!approval} reason={approval ?? ''} permission="sales.discounts.override" action="sale.discount"
         onCancel={() => setApproval(null)}
-        onApproved={(t, name) => { setApproval(null); message.success(`Approved by ${name}`); void pay(t); }} />
+        onApproved={(t, name) => { setApproval(null); message.success(`Approved by ${name}`); void pay({ discount: t }); }} />
+      <ManagerApproval open={!!reservedApproval} reason={reservedApproval ?? ''} permission="online.orders.write" action="sale.online-reserved"
+        onCancel={() => setReservedApproval(null)}
+        onApproved={(t, name) => { setReservedApproval(null); message.success(`Approved by ${name}`); void pay({ reserved: t }); }} />
       {done && <Receipt invoice={done} />}
       {done && <SavedToast invoice={done} />}
     </main>

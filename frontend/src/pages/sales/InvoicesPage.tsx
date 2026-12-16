@@ -13,6 +13,7 @@ import { StatusPill } from '@/components/StatusPill';
 import type { Page } from '@/pages/admin/api';
 import { Receipt, printReceipt } from './Receipt';
 import { ReturnDone, ReturnDrawer, VoidButton } from './Returns';
+import { WhatsAppButton } from './WhatsApp';
 import { salesApi, type InvoiceSummary, type SaleReturn } from './api';
 
 /** Bills of this branch: search by number, customer name or phone; open one to see it or reprint. */
@@ -71,6 +72,7 @@ function InvoiceDrawer({ id, onClose }: { id: number; onClose: () => void }) {
       extra={i && (
         <Flex gap={8}>
           {canReturn && <Button icon={<Undo2 size={16} />} onClick={() => setReturning(true)}>Return items</Button>}
+          {i && <WhatsAppButton invoice={i} />}
           {canSell && <VoidButton invoice={i} canVoid={canVoid} onVoided={() => void inv.refetch()} />}
           {!done && <Button icon={<Printer size={16} />} onClick={() => printReceipt()}>Print</Button>}
         </Flex>

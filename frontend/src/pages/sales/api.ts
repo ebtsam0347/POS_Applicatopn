@@ -25,6 +25,7 @@ export type Till = {
   shift: Shift | null; branchName: string; paymentMethods: PaymentMethodRef[]; salesmen: { id: number; name: string }[];
   maxDiscountPercent: number; roundTo: number; canOverrideDiscount: boolean; shop: Shop;
   cashAccounts: { id: number; code: string; name: string; type: string }[];
+  loyalty: { enabled: boolean; pointsPer100: number; pointValue: number; minRedeem: number };
 };
 
 export type Shop = { name: string; phone: string; address: string; footer: string };
@@ -42,6 +43,7 @@ export type Invoice = {
   voidedAt: string | null; voidedBy: string | null; voidReason: string | null;
   returns: { id: number; returnNo: string; returnedAt: string; total: number; refundMethod: RefundMethod }[];
   shiftOpen: boolean;
+  loyalty: { earned: number; redeemed: number; balance: number } | null;
 };
 
 export type RefundMethod = 'CASH' | 'STORE_CREDIT' | 'ACCOUNT';
@@ -69,7 +71,12 @@ export type CheckoutRequest = {
   idempotencyKey: string; customerId?: number; salesmanId?: number; lines: CheckoutLine[];
   billDiscountAmount?: number; billDiscountPercent?: number;
   payments: { methodCode: string; amount: number; reference?: string }[];
-  overrideToken?: string; notes?: string;
+  overrideToken?: string; notes?: string; redeemPoints?: number; reservedOverrideToken?: string;
+};
+
+export type LoyaltyAccount = {
+  customerId: number; balance: number; worth: number;
+  history: { id: number; points: number; kind: string; invoiceNo: string | null; returnNo: string | null; note: string | null; createdAt: string; createdBy: string }[];
 };
 
 export type Customer = { id: number; name: string; phone: string | null; creditLimit: number; active: boolean };
@@ -90,6 +97,8 @@ export const salesApi = {
     refundMethod: RefundMethod; reason: string; overrideToken?: string }) => http.post<SaleReturn>('/sales/returns', body),
   creditNote: (no: string) => http.get<CreditNote>(`/sales/credit-notes/${encodeURIComponent(no.trim())}`),
   customerBalance: (id: number) => http.get<CustomerBalance>(`/sales/customers/${id}/balance`),
+  loyalty: (id: number) => http.get<LoyaltyAccount>(`/sales/customers/${id}/loyalty`),
+  adjustPoints: (id: number, points: number, note: string) => http.post<LoyaltyAccount>(`/sales/customers/${id}/loyalty`, { points, note }),
   receive: (body: { customerId: number; methodCode: string; amount: number; reference?: string; notes?: string }) =>
     http.post<{ receiptNo: string; customerName: string; amount: number; stillOwes: number }>('/sales/customer-receipts', body),
   findBill: (no: string) => http.get<{ items: InvoiceSummary[] }>(

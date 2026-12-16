@@ -23,4 +23,6 @@ public record CheckoutRequest(
         @DecimalMin("0") @DecimalMax("100") @Digits(integer = 3, fraction = 2) BigDecimal billDiscountPercent,
         @NotNull @Size(max = 10) List<@Valid PaymentRequest> payments,
         @Size(max = 200) String overrideToken,
-        @Size(max = 500) String notes) {}
+        @Size(max = 500) String notes,
+        @jakarta.validation.constraints.Min(0) Integer redeemPoints,
+        @Size(max = 200) String reservedOverrideToken) {}

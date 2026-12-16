@@ -11,7 +11,10 @@ public record InvoiceDto(long id, String invoiceNo, long branchId, String branch
         String salesmanName, String status, BigDecimal gross, BigDecimal discount, BigDecimal roundOff, BigDecimal total,
         BigDecimal tendered, BigDecimal changeDue, String discountApprovedBy, String notes, Long journalEntryId,
         List<Line> lines, List<Payment> payments, Shop shop, LocalDateTime voidedAt, String voidedBy, String voidReason,
-        List<ReturnRef> returns, boolean shiftOpen) {
+        List<ReturnRef> returns, boolean shiftOpen, Loyalty loyalty) {
+
+    /** Points this bill earned and spent, and the customer's balance now (null without a customer). */
+    public record Loyalty(int earned, int redeemed, int balance) {}
 
     /** returnedQty: pieces of this line already brought back. */
     public record Line(long id, int lineNo, long variantId, String sku, String barcode, String label, int qty,
