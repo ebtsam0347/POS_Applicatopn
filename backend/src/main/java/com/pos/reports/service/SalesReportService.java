@@ -83,10 +83,21 @@ public class SalesReportService {
             v[0] = v[0].subtract(rs.getBigDecimal(2));
             v[1] = v[1].subtract(rs.getBigDecimal(3));
         });
+        Map<LocalDate, BigDecimal> onlineDays = new HashMap<>();
+        jdbc.query("""
+                select d, sum(v) from (
+                    select fulfilled_at::date as d, total - shipping as v from online.orders
+                    where branch_id = :b and status in ('FULFILLED', 'RETURNED') and fulfilled_at::date between :from and :to
+                    union all
+                    select returned_at::date, -(total - shipping) from online.orders
+                    where branch_id = :b and status = 'RETURNED' and returned_at::date between :from and :to) x
+                group by d""", p, rs -> {
+            onlineDays.put(rs.getDate(1).toLocalDate(), rs.getBigDecimal(2));
+        });
         List<SalesReportDto.Day> daily = new ArrayList<>();
         for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
             BigDecimal[] v = days.getOrDefault(d, new BigDecimal[] {Money.ZERO, Money.ZERO});
-            daily.add(new SalesReportDto.Day(d, dayBills.getOrDefault(d, 0), v[0], v[1]));
+            daily.add(new SalesReportDto.Day(d, dayBills.getOrDefault(d, 0), v[0], v[1], onlineDays.getOrDefault(d, Money.ZERO)));
         }
 
         // ---- by payment method
@@ -180,9 +191,36 @@ public class SalesReportService {
                 (rs, i) -> new SalesReportDto.Cashier(rs.getString(1), rs.getString(2), rs.getInt(3), rs.getBigDecimal(4),
                         rs.getInt(5), rs.getInt(6), rs.getBigDecimal(7), rs.getBigDecimal(8)));
 
+        SalesReportDto.Online online = online(p);
+        List<SalesReportDto.Channel> channels = List.of(
+                new SalesReportDto.Channel("Shop", bills, net, profit),
+                new SalesReportDto.Channel("Online", online.delivered(), online.netSales(), online.grossProfit()));
+
         String branchName = branches.findById(branch).map(x -> x.getName()).orElse("");
         return new SalesReportDto(from, to, branchName, totals, daily, byMethod, byHour, topItems, byCategory, bySalesman,
-                byCashier);
+                byCashier, online, channels);
+    }
+
+    private SalesReportDto.Online online(MapSqlParameterSource p) {
+        Map<String, Object> d = jdbc.queryForMap("""
+                select count(*) as n, coalesce(sum(total - shipping), 0) as net, coalesce(sum(shipping), 0) as ship,
+                       coalesce(sum(cost_total), 0) as cost, coalesce(sum(lq.qty), 0) as pieces
+                from online.orders o
+                left join (select order_id, sum(qty) as qty from online.order_lines group by order_id) lq on lq.order_id = o.id
+                where branch_id = :b and status in ('FULFILLED', 'RETURNED') and fulfilled_at::date between :from and :to""", p);
+        Map<String, Object> r = jdbc.queryForMap("""
+                select count(*) as n, coalesce(sum(total - shipping), 0) as net, coalesce(sum(cost_total), 0) as cost
+                from online.orders where branch_id = :b and status = 'RETURNED' and returned_at::date between :from and :to""", p);
+        Map<String, Object> now = jdbc.queryForMap("""
+                select count(*) filter (where status = 'OPEN') as open,
+                       coalesce(sum(total) filter (where status = 'FULFILLED' and settlement_id is null and payment_kind = 'COD'), 0) as cod,
+                       coalesce(sum(total) filter (where status = 'FULFILLED' and settlement_id is null and payment_kind = 'PREPAID'), 0) as gw
+                from online.orders where branch_id = :b""", p);
+        BigDecimal net = dec(d.get("net")).subtract(dec(r.get("net")));
+        BigDecimal cost = dec(d.get("cost")).subtract(dec(r.get("cost")));
+        return new SalesReportDto.Online(num(d.get("n")).intValue(), num(d.get("pieces")).intValue(), net, dec(d.get("ship")),
+                num(r.get("n")).intValue(), dec(r.get("net")), cost, net.subtract(cost), num(now.get("open")).intValue(),
+                dec(now.get("cod")), dec(now.get("gw")));
     }
 
     private static BigDecimal percent(BigDecimal part, BigDecimal whole) {

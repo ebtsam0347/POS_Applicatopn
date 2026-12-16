@@ -215,6 +215,64 @@ class OnlineSyncIntegrationTest extends IntegrationTestBase {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(true));
     }
 
+    private BigDecimal balance(String code) {
+        return jdbc.queryForObject("""
+                select coalesce(sum(l.debit) - sum(l.credit), 0) from accounting.journal_lines l
+                join accounting.accounts a on a.id = l.account_id where a.code = ?""", BigDecimal.class, code);
+    }
+
+    private BigDecimal onlineNet(String admin) throws Exception {
+        String today = LocalDate.now().toString();
+        String r = body(mvc.perform(get("/reports/sales").param("from", today).param("to", today)
+                .header("Authorization", "Bearer " + admin)).andExpect(status().isOk()).andReturn());
+        return new BigDecimal(JsonPath.read(r, "$.online.netSales").toString());
+    }
+
+    @Test
+    void courierRemittanceClearsTheReceivableAndTheReportCountsOnlineSales() throws Exception {
+        String admin = adminToken();
+        Object[] item = linkedItem(admin);
+        BigDecimal netBefore = onlineNet(admin);
+        String id = "gid://shopify/Order/" + System.nanoTime();
+        orders.clear();
+        orders.add(order(id, "#s" + SEQ.incrementAndGet(), (String) item[1], 2, false, null, null, false));
+        pull(admin);
+        orders.clear();
+        orders.add(order(id, "#s", (String) item[1], 2, true, Instant.now(), null, false));
+        pull(admin);
+        long orderId = jdbc.queryForObject("select id from online.orders where shopify_order_id = ?", Long.class, id);
+
+        // 4700 order less 200 delivery = 4500 of online sales today
+        assertThat(onlineNet(admin).subtract(netBefore)).isEqualByComparingTo("4500");
+
+        String out = body(mvc.perform(get("/online/settlements/outstanding").param("kind", "COD")
+                .header("Authorization", "Bearer " + admin)).andExpect(status().isOk()).andReturn());
+        List<Object> listed = JsonPath.read(out, "$.orders[?(@.orderId == " + orderId + ")].total");
+        assertThat(listed).hasSize(1);
+
+        BigDecimal bank = balance("1120");
+        BigDecimal courier = balance("6140");
+        BigDecimal cod = balance("1160");
+        long bankId = jdbc.queryForObject("select id from accounting.accounts where code = '1120'", Long.class);
+        String settle = "{\"kind\":\"COD\",\"payer\":\"TCS\",\"date\":\"" + LocalDate.now() + "\",\"accountId\":" + bankId
+                + ",\"orderIds\":[" + orderId + "],\"charges\":150,\"reference\":\"CPR-1\"}";
+        String done = body(mvc.perform(post("/online/settlements").header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(settle))
+                .andExpect(status().isCreated()).andReturn());
+        assertThat(new BigDecimal(JsonPath.read(done, "$.received").toString())).isEqualByComparingTo("4550");
+        assertThat(balance("1120").subtract(bank)).isEqualByComparingTo("4550");
+        assertThat(balance("6140").subtract(courier)).isEqualByComparingTo("150");
+        assertThat(balance("1160").subtract(cod)).isEqualByComparingTo("-4700");
+
+        // The same order can't be paid twice, and a receivable can't be the "into" account
+        mvc.perform(post("/online/settlements").header("Authorization", "Bearer " + admin)
+                .contentType(MediaType.APPLICATION_JSON).content(settle)).andExpect(status().isConflict());
+        long codAccount = jdbc.queryForObject("select id from accounting.accounts where code = '1160'", Long.class);
+        mvc.perform(post("/online/settlements").header("Authorization", "Bearer " + admin).contentType(MediaType.APPLICATION_JSON)
+                .content(settle.replace("\"accountId\":" + bankId, "\"accountId\":" + codAccount)))
+                .andExpect(status().isBadRequest());
+    }
+
     @Test
     void cashierCannotRunTheSync() throws Exception {
         String cashier = readyUser("CASHIER");

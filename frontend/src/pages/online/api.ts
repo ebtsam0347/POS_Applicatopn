@@ -44,3 +44,23 @@ export const onlineApi = {
 export const STATUS_LABEL: Record<OrderStatus, string> = {
   OPEN: 'To pack', FULFILLED: 'Delivered', CANCELLED: 'Cancelled', RETURNED: 'Returned',
 };
+
+export type SettlementKind = 'COD' | 'GATEWAY';
+
+export type Outstanding = {
+  kind: SettlementKind; total: number; count: number; olderThan7Days: number;
+  orders: { orderId: number; orderName: string; customerName: string | null; city: string | null; total: number; fulfilledAt: string; days: number }[];
+};
+
+export type Settlement = {
+  id: number; settlementNo: string; kind: SettlementKind; payer: string; settledOn: string; accountName: string;
+  ordersTotal: number; charges: number; received: number; reference: string | null; orders: number; entryNo: string | null;
+  createdBy: string; createdAt: string;
+};
+
+export const settlementApi = {
+  outstanding: (kind: SettlementKind) => http.get<Outstanding>(`/online/settlements/outstanding?kind=${kind}`),
+  list: (kind: SettlementKind) => http.get<Settlement[]>(`/online/settlements?kind=${kind}`),
+  settle: (r: { kind: SettlementKind; payer: string; date: string; accountId: number; orderIds: number[]; charges: number; reference?: string }) =>
+    http.post<Settlement>('/online/settlements', r),
+};

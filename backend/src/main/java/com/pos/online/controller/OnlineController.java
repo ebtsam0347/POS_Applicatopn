@@ -6,7 +6,14 @@ import com.pos.online.dto.OnlineDtos.OrderDetail;
 import com.pos.online.dto.OnlineDtos.OrdersPage;
 import com.pos.online.dto.OnlineDtos.SyncSettings;
 import com.pos.online.dto.OnlineDtos.SyncStatus;
+import com.pos.online.dto.SettlementDtos.OutstandingList;
+import com.pos.online.dto.SettlementDtos.SettleRequest;
+import com.pos.online.dto.SettlementDtos.Settlement;
 import com.pos.online.service.OnlineQueryService;
+import com.pos.online.service.SettlementService;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import com.pos.online.service.OnlineSyncService;
 import com.pos.online.service.OnlineSyncService.RunResult;
 import com.pos.online.shopify.ShopifyGateway;
@@ -36,6 +43,29 @@ public class OnlineController {
     private final OnlineSyncService sync;
     private final ShopifyGateway shopify;
     private final SettingsService settings;
+    private final SettlementService settlements;
+
+    @Operation(summary = "Delivered orders the courier (COD) or gateway (GATEWAY) has not paid for yet")
+    @GetMapping("/settlements/outstanding")
+    @RequirePermission("online.orders.read")
+    public OutstandingList outstanding(@RequestParam(defaultValue = "COD") String kind) {
+        return settlements.outstanding(kind);
+    }
+
+    @Operation(summary = "Past courier remittances and gateway payouts")
+    @GetMapping("/settlements")
+    @RequirePermission("online.orders.read")
+    public List<Settlement> settlementList(@RequestParam(required = false) String kind) {
+        return settlements.list(kind, null);
+    }
+
+    @Operation(summary = "Record money received for delivered orders, less the courier's or gateway's charges")
+    @PostMapping("/settlements")
+    @ResponseStatus(HttpStatus.CREATED)
+    @RequirePermission("online.orders.write")
+    public Settlement settle(@Valid @RequestBody SettleRequest req) {
+        return settlements.settle(req);
+    }
 
     @Operation(summary = "Online orders, newest first; status OPEN, FULFILLED, CANCELLED, RETURNED or ATTENTION")
     @GetMapping("/orders")

@@ -88,6 +88,7 @@ export const navGroups: NavGroup[] = [
     label: 'Online store',
     items: [
       { key: 'online-orders', label: 'Online orders', icon: Globe, to: '/online/orders', permission: 'online.orders.read' },
+      { key: 'settlements', label: 'COD and payouts', icon: HandCoins, to: '/online/settlements', permission: 'online.orders.read' },
       { key: 'shopify-sync', label: 'Shopify sync', icon: RefreshCw, to: '/online/sync', permission: 'online.sync.manage' },
     ],
   },

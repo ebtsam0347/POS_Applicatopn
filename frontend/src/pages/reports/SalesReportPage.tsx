@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Button, Card, Col, Flex, Row, Table, Tabs } from 'antd';
+import { Button, Card, Col, Descriptions, Flex, Row, Table, Tabs } from 'antd';
+import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { Banknote, Download, Percent, ReceiptText, TrendingUp, Undo2 } from 'lucide-react';
@@ -41,6 +42,10 @@ export function SalesReportPage() {
 
 function Body({ r }: { r: SalesReport }) {
   const t = r.totals;
+  const o = r.online;
+  const hasOnline = o.delivered > 0 || o.returned > 0 || o.open > 0 || Number(o.unpaidCod) > 0 || Number(o.unpaidGateway) > 0;
+  const allNet = Number(t.netSales) + Number(o.netSales);
+  const allProfit = Number(t.grossProfit) + Number(o.grossProfit);
   const days = r.daily.length;
   const openHours = r.byHour.filter((h) => h.bills > 0);
   const firstHour = openHours[0]?.hour ?? 10;
@@ -48,10 +53,10 @@ function Body({ r }: { r: SalesReport }) {
   return (
     <>
       <KpiGrid minColumnWidth={200} style={{ marginBottom: 24 }}>
-        <StatCard variant="hero" tone="primary" icon={Banknote} label="Net sales" value={rupees(t.netSales)}
-          delta={`${t.bills} bills · ${t.pieces} pieces`} />
-        <StatCard variant="accent-border" tone="success" icon={TrendingUp} label="Gross profit" value={rupees(t.grossProfit)}
-          delta={`${t.marginPercent}% margin`} />
+        <StatCard variant="hero" tone="primary" icon={Banknote} label="Net sales" value={rupees(allNet)}
+          delta={hasOnline ? `Shop ${rupees(t.netSales)} · Online ${rupees(o.netSales)}` : `${t.bills} bills · ${t.pieces} pieces`} />
+        <StatCard variant="accent-border" tone="success" icon={TrendingUp} label="Gross profit" value={rupees(allProfit)}
+          delta={allNet ? `${((allProfit / allNet) * 100).toFixed(1)}% margin` : '—'} />
         <StatCard variant="accent-border" tone="info" icon={ReceiptText} label="Average bill" value={rupees(t.averageBill)}
           delta={`Discounts ${rupees(t.discount)}`} />
         <StatCard variant="accent-border" tone={t.returns > 0 ? 'warning' : 'neutral'} icon={Undo2} label="Returns"
@@ -63,8 +68,9 @@ function Body({ r }: { r: SalesReport }) {
           <Card title={days > 1 ? 'Net sales by day' : 'Sales by hour'} size="small">
             {days > 1
               ? <ColumnChart format={rupees} data={r.daily.map((d) => ({
-                  key: d.date, label: dayjs(d.date).format('D MMM ddd'), value: Number(d.netSales),
-                  detail: `${d.bills} bills · profit ${rupees(d.grossProfit)}`,
+                  key: d.date, label: dayjs(d.date).format('D MMM ddd'), value: Number(d.netSales) + Number(d.onlineSales),
+                  detail: Number(d.onlineSales) ? `shop ${rupees(d.netSales)} (${d.bills} bills) · online ${rupees(d.onlineSales)}`
+                    : `${d.bills} bills · profit ${rupees(d.grossProfit)}`,
                 }))} />
               : <ColumnChart format={rupees} data={r.byHour.filter((h) => h.hour >= firstHour && h.hour <= lastHour).map((h) => ({
                   key: String(h.hour), label: hourLabel(h.hour), value: Number(h.sales), detail: `${h.bills} bills`,
@@ -81,6 +87,30 @@ function Body({ r }: { r: SalesReport }) {
         </Col>
       </Row>
 
+      {hasOnline && (
+        <Card title="Shop and online" size="small" style={{ marginBottom: 16 }}
+          extra={<Link to="/online/settlements">COD and payouts</Link>}>
+          <Row gutter={[24, 16]}>
+            <Col xs={24} lg={10}>
+              <BarList format={rupees} data={r.channels.map((c) => ({
+                key: c.name, label: c.name, value: Number(c.netSales),
+                detail: `${c.orders} ${c.name === 'Shop' ? 'bills' : 'orders'} · profit ${rupees(c.grossProfit)}`,
+              }))} />
+            </Col>
+            <Col xs={24} lg={14}>
+              <Descriptions size="small" column={{ xs: 1, md: 2 }} items={[
+                { label: 'Orders delivered', children: `${o.delivered} · ${o.pieces} pieces` },
+                { label: 'Delivery charges collected', children: rupees(o.shipping) },
+                { label: 'Online returns', children: o.returned ? `${o.returned} · ${rupees(o.returnsTotal)}` : '—' },
+                { label: 'Orders waiting to pack (now)', children: o.open },
+                { label: 'COD not yet paid by couriers', children: rupees(o.unpaidCod) },
+                { label: 'Online payments not yet paid out', children: rupees(o.unpaidGateway) },
+              ]} />
+            </Col>
+          </Row>
+        </Card>
+      )}
+
       {days > 1 && (
         <Card title="Busy hours" size="small" style={{ marginBottom: 16 }}>
           <ColumnChart height={140} format={rupees} data={r.byHour.filter((h) => h.hour >= firstHour && h.hour <= lastHour).map((h) => ({
@@ -92,7 +122,7 @@ function Body({ r }: { r: SalesReport }) {
       <Card size="small">
         <Tabs items={[
           {
-            key: 'items', label: 'Top items',
+            key: 'items', label: 'Top items (shop)',
             children: (
               <Table rowKey="variantId" size="small" pagination={false} dataSource={r.topItems} columns={[
                 { title: 'Item', dataIndex: 'label' },
@@ -175,5 +205,7 @@ function exportSales(r: SalesReport) {
     ...r.byCategory.map((c) => ['Category', c.name, c.pieces, c.netSales, c.grossProfit]),
     ...r.bySalesman.map((s) => ['Salesman', s.name, s.bills, s.sales, s.commission]),
     ...r.byCashier.map((c) => ['Cashier', c.name ?? c.username, c.bills, c.sales, c.cashDifference]),
+    ...r.channels.map((c) => ['Channel', c.name, c.orders, c.netSales, c.grossProfit]),
+    ['Online', 'Delivery charges', '', r.online.shipping, ''],
   ]);
 }

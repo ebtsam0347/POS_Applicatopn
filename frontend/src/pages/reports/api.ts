@@ -6,13 +6,18 @@ export type SalesReport = {
     bills: number; pieces: number; gross: number; discount: number; billed: number; returns: number; returnsTotal: number;
     netSales: number; cost: number; grossProfit: number; marginPercent: number; averageBill: number; voided: number; voidedTotal: number;
   };
-  daily: { date: string; bills: number; netSales: number; grossProfit: number }[];
+  daily: { date: string; bills: number; netSales: number; grossProfit: number; onlineSales: number }[];
   byMethod: { code: string; name: string; amount: number }[];
   byHour: { hour: number; bills: number; sales: number }[];
   topItems: { variantId: number; sku: string; label: string; qtySold: number; qtyReturned: number; netSales: number; grossProfit: number }[];
   byCategory: { name: string; pieces: number; netSales: number; grossProfit: number }[];
   bySalesman: { id: number; name: string; bills: number; sales: number; commission: number }[];
   byCashier: { username: string; name: string | null; bills: number; sales: number; voided: number; returns: number; returnsTotal: number; cashDifference: number }[];
+  online: {
+    delivered: number; pieces: number; netSales: number; shipping: number; returned: number; returnsTotal: number;
+    cost: number; grossProfit: number; open: number; unpaidCod: number; unpaidGateway: number;
+  };
+  channels: { name: string; orders: number; netSales: number; grossProfit: number }[];
 };
 
 export type StatementLine = { accountId: number | null; code: string | null; name: string; amount: number };
