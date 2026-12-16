@@ -17,6 +17,7 @@ import { amount, rupees, shortAmount } from '@/lib/format';
 import { useDebounced } from '@/lib/use-debounced';
 import { KbdHint } from '@/components/KbdHint';
 import { IdleLock } from '@/components/IdleLock';
+import { ShopMark } from '@/components/ShopMark';
 import { initialsFrom, primaryRoleLabel } from '@/surfaces/shell/Topbar/UserMenu';
 import { optionsLabel, type VariantLookup } from '@/pages/catalog/api';
 import type { Page } from '@/pages/admin/api';
@@ -106,11 +107,7 @@ function TillHeader({ till, userName, role, onShift }: { till: Till; userName: s
       <Tooltip title="Back office">
         <Link to="/" aria-label="Back office" style={{ color: 'inherit', display: 'inline-flex' }}><ArrowLeft size={18} /></Link>
       </Tooltip>
-      <span aria-hidden style={{
-        width: 32, height: 32, borderRadius: 8, display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 12,
-        letterSpacing: '0.02em', color: 'var(--app-on-accent-fg)',
-        background: 'linear-gradient(135deg, var(--app-accent-grad-from), var(--app-accent-grad-to))',
-      }}>{initialsFrom(till.shop.name || 'Shop')}</span>
+      <ShopMark size={36} />
       <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2, userSelect: 'none' }}>
         <span style={{ fontSize: 15, fontWeight: 600, color: token.colorTextHeading }}>{till.shop.name}</span>
         <span style={{ fontSize: 12, color: 'var(--app-topbar-text-muted)' }}>Till · {till.branchName}</span>

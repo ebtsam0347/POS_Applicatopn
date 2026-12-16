@@ -172,7 +172,9 @@ public class SalesQueryService {
     InvoiceDto.Shop shop() {
         Map<String, String> s = settings.all();
         return new InvoiceDto.Shop(s.getOrDefault("shop.name", "Shop"), s.getOrDefault("shop.phone", ""),
-                s.getOrDefault("shop.address", ""), s.getOrDefault("receipt.footer", ""));
+                s.getOrDefault("shop.address", ""), s.getOrDefault("receipt.footer", ""),
+                s.getOrDefault("shop.tagline", ""), s.getOrDefault("shop.tax-no", ""), s.getOrDefault("shop.website", ""),
+                s.getOrDefault("shop.social", ""), s.getOrDefault("receipt.policy", ""));
     }
 
     private String branchName(long branchId) {

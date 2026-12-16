@@ -41,16 +41,83 @@
 /* ---- till receipt (80 mm thermal paper), black on white whatever the theme ---- */
 .receipt-sheet { display: none; }
 .receipt {
-  width: 72mm; padding: 3mm 4mm; box-sizing: content-box; background: #fff; color: #000;
-  font-family: 'Courier New', ui-monospace, monospace; font-size: 9pt; line-height: 1.35;
+  width: 72mm; padding: 4mm 4mm 5mm; box-sizing: content-box; background: #fff; color: #000;
+  font-family: Inter, 'Segoe UI', Arial, sans-serif; font-size: 8.5pt; line-height: 1.38;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
 }
-.receipt h1 { font-family: Inter, sans-serif; font-size: 13pt; margin: 0; text-align: center; }
-.receipt .c { text-align: center; }
-.receipt .row { display: flex; justify-content: space-between; gap: 2mm; }
-.receipt .muted { color: #333; }
-.receipt hr { border: 0; border-top: 1px dashed #000; margin: 2mm 0; }
-.receipt .big { font-size: 12pt; font-weight: 700; }
-.receipt svg { width: 60mm; height: 12mm; display: block; margin: 2mm auto 0; }
+.receipt .pair { display: flex; justify-content: space-between; gap: 3mm; }
+.receipt .pair > span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.receipt .muted { color: #444; }
+.receipt .head { text-align: center; padding-bottom: 2.5mm; }
+.receipt .logo { display: block; max-width: 40mm; max-height: 18mm; margin: 0 auto 2mm; object-fit: contain; filter: grayscale(1) contrast(1.15); }
+.receipt .shop { font-size: 14pt; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; line-height: 1.15; }
+.receipt .tagline { font-size: 8pt; font-style: italic; margin-top: 0.6mm; }
+.receipt .addr { font-size: 7.5pt; color: #333; margin-top: 0.4mm; }
+.receipt .band {
+  margin: 1mm 0 2.5mm; padding: 1.2mm 0; text-align: center; font-size: 8pt; font-weight: 700; letter-spacing: 0.32em;
+  text-transform: uppercase; border-top: 0.5mm solid #000; border-bottom: 0.5mm solid #000;
+}
+.receipt .meta { display: flex; flex-direction: column; gap: 0.4mm; font-size: 8pt; }
+.receipt .meta .pair > span:first-child { color: #444; }
+.receipt .items-head {
+  display: flex; justify-content: space-between; gap: 2mm; margin-top: 3mm; padding: 1mm 0;
+  border-top: 1px dashed #000; border-bottom: 1px dashed #000; font-size: 7.5pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+}
+.receipt .items-head span:last-child { text-align: right; }
+.receipt .item { padding: 1.4mm 0; border-bottom: 1px dotted #999; }
+.receipt .item-name { font-weight: 600; }
+.receipt .item-name .n { color: #555; font-weight: 500; }
+.receipt .item-sub { font-size: 7.5pt; color: #444; }
+.receipt .item-row { display: flex; justify-content: space-between; gap: 2mm; font-size: 8pt; font-variant-numeric: tabular-nums; padding-left: 3.5mm; }
+.receipt .item-row .amt { text-align: right; font-weight: 600; }
+.receipt .totals { margin-top: 2mm; display: flex; flex-direction: column; gap: 0.4mm; }
+.receipt .grand {
+  display: flex; justify-content: space-between; align-items: baseline; margin: 2mm 0; padding: 1.8mm 2.5mm;
+  background: #000; color: #fff; font-size: 12.5pt; font-weight: 800; letter-spacing: 0.02em; border-radius: 1mm;
+}
+.receipt .grand span:first-child { font-size: 9pt; letter-spacing: 0.2em; text-transform: uppercase; }
+.receipt .pays { display: flex; flex-direction: column; gap: 0.4mm; }
+.receipt .saved { margin-top: 2.5mm; padding: 1.2mm; text-align: center; font-weight: 700; border: 1px solid #000; border-radius: 1mm; }
+.receipt .points { margin-top: 2.5mm; padding-top: 1.5mm; border-top: 1px dashed #000; }
+.receipt .points-title { font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; font-size: 7.5pt; margin-bottom: 0.6mm; }
+.receipt .note-box { margin: 2mm 0; padding: 2mm; text-align: center; border: 0.5mm solid #000; border-radius: 1mm; font-size: 8pt; }
+.receipt .note-title { font-size: 7.5pt; font-weight: 700; letter-spacing: 0.25em; text-transform: uppercase; }
+.receipt .note-no { font-size: 13pt; font-weight: 800; letter-spacing: 0.04em; margin: 0.6mm 0; }
+.receipt .close { margin-top: 3mm; padding-top: 2mm; border-top: 1px dashed #000; text-align: center; }
+.receipt .policy { font-size: 7.5pt; color: #222; margin-bottom: 2mm; white-space: pre-line; }
+.receipt .code svg { width: 58mm; height: 11mm; display: block; margin: 0 auto; }
+.receipt .code-no { font-size: 7pt; letter-spacing: 0.12em; margin-top: 0.5mm; }
+.receipt .thanks { margin-top: 2mm; font-size: 9.5pt; font-weight: 700; white-space: pre-line; }
+.receipt .online { font-size: 7.5pt; margin-top: 0.6mm; }
+/* On-screen preview of the receipt (settings page): a strip of paper with a soft shadow */
+.receipt-preview { display: flex; justify-content: center; padding: 16px; border-radius: 12px; background: var(--ant-color-fill-tertiary); overflow: auto; }
+.receipt-preview .receipt { box-shadow: 0 1px 2px rgba(0,0,0,0.08), 0 8px 24px rgba(0,0,0,0.08); zoom: 1.15; }
+
+/* ---- A4 report letterhead ---- */
+.print-only { display: none; }
+.letterhead { display: flex; align-items: center; gap: 16px; padding-bottom: 14px; margin-bottom: 18px; position: relative; }
+.letterhead::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+  background: linear-gradient(90deg, var(--app-accent-grad-from), var(--app-accent-grad-to));
+  -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.letterhead-logo { max-height: 56px; max-width: 160px; object-fit: contain; display: block; }
+.letterhead-shop { font-size: 20px; font-weight: 800; letter-spacing: 0.02em; line-height: 1.15; }
+.letterhead-sub { font-size: 12px; color: var(--ant-color-text-secondary); }
+.letterhead-title { margin-left: auto; text-align: right; }
+.letterhead-title .t { font-size: 16px; font-weight: 700; }
+.letterhead-title .p { font-size: 12px; color: var(--ant-color-text-secondary); }
+.print-foot { margin-top: 18px; padding-top: 8px; border-top: 1px solid var(--ant-color-border-secondary); display: flex;
+  justify-content: space-between; font-size: 10px; color: var(--ant-color-text-tertiary); }
+
+@media print {
+  @page report { size: A4; margin: 12mm; }
+  body[data-print='report'] .report-sheet,
+  body[data-print='report'] .report-sheet * { visibility: visible; }
+  body[data-print='report'] .report-sheet { position: absolute; left: 0; top: 0; width: 100%; page: report; }
+  body[data-print='report'] .print-only,
+  body[data-print='statement'] .print-only { display: flex; }
+  body[data-print='report'] .report-sheet * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body[data-print='statement'] .statement-sheet { page: report; }
+}
 
 /* Till: tiles and payment buttons are plain buttons styled inline */
 .till-press:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; }

@@ -1,5 +1,9 @@
-import { useEffect } from 'react';
-import { App, Button, Card, Col, Form, Input, InputNumber, Row, Select, Switch } from 'antd';
+import { useEffect, useMemo, useState } from 'react';
+import { App, Button, Card, Col, Flex, Form, Input, InputNumber, Row, Select, Switch, Upload, theme, type FormInstance } from 'antd';
+import { ImagePlus, Trash2 } from 'lucide-react';
+import { shrinkLogo } from '@/lib/branding';
+import { ReceiptPaper } from '@/pages/sales/Receipt';
+import type { Invoice } from '@/pages/sales/api';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { http } from '@/lib/http';
 import { errorMessage, formErrors } from '@/lib/api-error';
@@ -10,6 +14,11 @@ type Values = {
   shopPhone: string;
   shopAddress: string;
   receiptFooter: string;
+  tagline: string;
+  taxNo: string;
+  website: string;
+  social: string;
+  policy: string;
   maxDiscount: number;
   allowNegative: boolean;
   autoLock: number;
@@ -25,6 +34,11 @@ const KEYS: Record<keyof Values, string> = {
   shopPhone: 'shop.phone',
   shopAddress: 'shop.address',
   receiptFooter: 'receipt.footer',
+  tagline: 'shop.tagline',
+  taxNo: 'shop.tax-no',
+  website: 'shop.website',
+  social: 'shop.social',
+  policy: 'receipt.policy',
   maxDiscount: 'sales.cashier-max-discount-percent',
   allowNegative: 'inventory.allow-negative-stock',
   autoLock: 'security.auto-lock-minutes',
@@ -40,9 +54,12 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 
 export function SettingsPage() {
   const { message } = App.useApp();
+  const { token } = theme.useToken();
   const qc = useQueryClient();
   const [form] = Form.useForm<Values>();
   const settings = useQuery({ queryKey: ['settings'], queryFn: () => http.get<Record<string, string>>('/settings') });
+  const [logo, setLogo] = useState<string | null>(null);
+  const shownLogo = logo ?? settings.data?.['shop.logo'] ?? '';
 
   useEffect(() => {
     const s = settings.data;
@@ -52,6 +69,11 @@ export function SettingsPage() {
       shopPhone: s[KEYS.shopPhone] ?? '',
       shopAddress: s[KEYS.shopAddress] ?? '',
       receiptFooter: s[KEYS.receiptFooter] ?? '',
+      tagline: s[KEYS.tagline] ?? '',
+      taxNo: s[KEYS.taxNo] ?? '',
+      website: s[KEYS.website] ?? '',
+      social: s[KEYS.social] ?? '',
+      policy: s[KEYS.policy] ?? '',
       maxDiscount: Number(s[KEYS.maxDiscount] ?? 10),
       allowNegative: s[KEYS.allowNegative] === 'true',
       autoLock: Number(s[KEYS.autoLock] ?? 10),
@@ -69,10 +91,12 @@ export function SettingsPage() {
       (Object.keys(KEYS) as (keyof Values)[]).forEach((k) => {
         body[KEYS[k]] = String(v[k] ?? '');
       });
+      if (logo !== null) body['shop.logo'] = logo;
       return http.put<Record<string, string>>('/settings', body);
     },
     onSuccess: (data) => {
       qc.setQueryData(['settings'], data);
+      setLogo(null);
       message.success('Settings saved');
     },
     onError: (err) => {
@@ -91,12 +115,62 @@ export function SettingsPage() {
       } />
       <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => save.mutate(v)} disabled={settings.isLoading}>
         <Row gutter={[16, 16]}>
-          <Col xs={24} lg={12}>
-            <Card title="Shop and receipt">
-              <Form.Item name="shopName" label="Shop name" rules={[{ required: true, message: 'Required' }]}><Input /></Form.Item>
-              <Form.Item name="shopPhone" label="Phone"><Input /></Form.Item>
-              <Form.Item name="shopAddress" label="Address"><Input.TextArea rows={2} /></Form.Item>
-              <Form.Item name="receiptFooter" label="Receipt footer"><Input.TextArea rows={3} maxLength={500} showCount /></Form.Item>
+          <Col xs={24} xl={14}>
+            <Card title="Shop and brand">
+              <Form.Item label="Logo" extra="PNG or JPG, ideally on a white or clear background. It shows in the sidebar, the till, bills and printed reports.">
+                <Flex align="center" gap={16} wrap>
+                  <div style={{
+                    width: 168, height: 84, borderRadius: 12, display: 'grid', placeItems: 'center', padding: 10, boxSizing: 'border-box',
+                    background: '#fff', border: `1px dashed ${token.colorBorder}`,
+                  }}>
+                    {shownLogo
+                      ? <img src={shownLogo} alt="Shop logo" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+                      : <span style={{ color: token.colorTextTertiary, fontSize: 12 }}>No logo yet</span>}
+                  </div>
+                  <Flex vertical gap={8}>
+                    <Upload accept="image/png,image/jpeg,image/webp" showUploadList={false} beforeUpload={(file) => {
+                      shrinkLogo(file).then(setLogo).catch((e: Error) => message.error(e.message));
+                      return false;
+                    }}>
+                      <Button icon={<ImagePlus size={16} />}>{shownLogo ? 'Change logo' : 'Upload logo'}</Button>
+                    </Upload>
+                    {shownLogo && <Button type="text" danger icon={<Trash2 size={16} />} onClick={() => setLogo('')}>Remove</Button>}
+                  </Flex>
+                </Flex>
+              </Form.Item>
+              <Row gutter={16}>
+                <Col xs={24} md={12}>
+                  <Form.Item name="shopName" label="Shop name" rules={[{ required: true, message: 'Required' }]}><Input /></Form.Item>
+                </Col>
+                <Col xs={24} md={12}>
+                  <Form.Item name="tagline" label="Tagline" extra="One short line under the name, e.g. what you sell.">
+                    <Input maxLength={80} placeholder="Streetwear for everyday" />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} md={12}><Form.Item name="shopPhone" label="Phone"><Input /></Form.Item></Col>
+                <Col xs={24} md={12}>
+                  <Form.Item name="taxNo" label="NTN / tax number" extra="Printed on bills when filled in."><Input maxLength={40} /></Form.Item>
+                </Col>
+                <Col xs={24}><Form.Item name="shopAddress" label="Address"><Input.TextArea rows={2} /></Form.Item></Col>
+                <Col xs={24} md={12}><Form.Item name="website" label="Website"><Input maxLength={100} placeholder="urbangridpk.com" /></Form.Item></Col>
+                <Col xs={24} md={12}><Form.Item name="social" label="Instagram / Facebook"><Input maxLength={100} placeholder="@urbangridpk" /></Form.Item></Col>
+                <Col xs={24}>
+                  <Form.Item name="policy" label="Exchange and return policy" extra="Printed small above the barcode.">
+                    <Input.TextArea rows={2} maxLength={500} showCount placeholder="Exchange within 7 days with this bill. Sale items are final." />
+                  </Form.Item>
+                </Col>
+                <Col xs={24}>
+                  <Form.Item name="receiptFooter" label="Thank-you line" extra="The last line of every bill.">
+                    <Input.TextArea rows={2} maxLength={500} showCount placeholder="Thank you for shopping with us!" />
+                  </Form.Item>
+                </Col>
+              </Row>
+            </Card>
+          </Col>
+          <Col xs={24} xl={10}>
+            <Card title="Bill preview" extra={<span style={{ fontSize: 12, color: token.colorTextTertiary }}>80 mm thermal paper</span>}
+              style={{ position: 'sticky', top: 80 }}>
+              <ReceiptPreview form={form} logo={shownLogo} />
             </Card>
           </Col>
           <Col xs={24} lg={12}>
@@ -140,4 +214,27 @@ export function SettingsPage() {
       </Form>
     </>
   );
+}
+
+/** The bill as it will print, filled with a sample sale and the details typed above (before saving). */
+function ReceiptPreview({ form, logo }: { form: FormInstance<Values>; logo: string }) {
+  const v = Form.useWatch([], form) as Partial<Values> | undefined;
+  const invoice = useMemo<Invoice>(() => ({
+    id: 0, invoiceNo: 'MAIN-INV-000123', branchId: 1, branchName: 'Main Branch', shiftId: 1, invoiceDate: '', soldAt: new Date().toISOString(),
+    cashier: 'Ali', customerId: 1, customerName: 'Sara Khan', customerPhone: '0300 1234567', salesmanId: null, salesmanName: 'Usman',
+    status: 'POSTED', gross: 9500, discount: 950, roundOff: 0, total: 8550, tendered: 10000, changeDue: 1450,
+    discountApprovedBy: null, notes: null, journalEntryId: null,
+    lines: [
+      { id: 1, lineNo: 1, variantId: 1, sku: 'UG-BJ-01-BLA-M', barcode: '', label: 'Premium Full-Zip Bomber Jacket — Black / M', qty: 1, unitPrice: 7000, discount: 700, lineTotal: 6300, returnedQty: 0 },
+      { id: 2, lineNo: 2, variantId: 2, sku: 'UG-TS-04-WHI-L', barcode: '', label: 'Oversized Graphic Tee — White / L', qty: 1, unitPrice: 2500, discount: 250, lineTotal: 2250, returnedQty: 0 },
+    ],
+    payments: [{ methodCode: 'CASH', methodName: 'Cash', kind: 'CASH', amount: 8550, reference: null }],
+    shop: {
+      name: v?.shopName || 'Your shop', phone: v?.shopPhone ?? '', address: v?.shopAddress ?? '', footer: v?.receiptFooter ?? '',
+      tagline: v?.tagline ?? '', taxNo: v?.taxNo ?? '', website: v?.website ?? '', social: v?.social ?? '', policy: v?.policy ?? '',
+    },
+    voidedAt: null, voidedBy: null, voidReason: null, returns: [], shiftOpen: true,
+    loyalty: v?.loyaltyOn ? { earned: 85, redeemed: 0, balance: 320 } : null,
+  }), [v]);
+  return <div className="receipt-preview"><ReceiptPaper invoice={invoice} logo={logo} /></div>;
 }

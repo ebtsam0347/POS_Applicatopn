@@ -21,6 +21,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class SettingsService {
 
     private static final Predicate<String> ANY_TEXT = v -> v.length() <= 500;
+    /** A logo is kept as a small image data URL (the settings page shrinks it before sending): ~300 KB at most. */
+    static final int LOGO_MAX = 400_000;
+
     private static final Predicate<String> BOOL = v -> v.equals("true") || v.equals("false");
 
     private static final Map<String, Predicate<String>> RULES = new LinkedHashMap<>();
@@ -30,6 +33,13 @@ public class SettingsService {
         RULES.put("shop.phone", v -> v.length() <= 30);
         RULES.put("shop.address", ANY_TEXT);
         RULES.put("receipt.footer", ANY_TEXT);
+        RULES.put("shop.logo", v -> v.isEmpty() || (v.length() <= LOGO_MAX
+                && v.matches("data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}")));
+        RULES.put("shop.tagline", v -> v.length() <= 80);
+        RULES.put("shop.tax-no", v -> v.length() <= 40);
+        RULES.put("shop.website", v -> v.length() <= 100);
+        RULES.put("shop.social", v -> v.length() <= 100);
+        RULES.put("receipt.policy", ANY_TEXT);
         RULES.put("sales.cashier-max-discount-percent", v -> intBetween(v, 0, 100));
         RULES.put("inventory.allow-negative-stock", BOOL);
         RULES.put("sales.round-to", v -> v.equals("1") || v.equals("5") || v.equals("10"));
@@ -84,7 +94,8 @@ public class SettingsService {
             String value = v.trim();
             Setting s = repo.findById(k).orElseGet(() -> new Setting(k, value));
             if (!value.equals(s.getValue()) || s.getCreatedAt() == null) {
-                changed.put(k, value);
+                // The audit log notes a new logo without copying the picture into it.
+                changed.put(k, k.equals("shop.logo") ? (value.isEmpty() ? "(removed)" : "(new logo)") : value);
             }
             s.setValue(value);
             repo.save(s);

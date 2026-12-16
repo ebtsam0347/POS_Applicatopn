@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { Button, Card, Col, Flex, InputNumber, Row, Table } from 'antd';
 import { useQuery } from '@tanstack/react-query';
-import { Boxes, Download, Hourglass, Tag as TagIcon } from 'lucide-react';
+import { Boxes, Download, Hourglass, Printer, Tag as TagIcon } from 'lucide-react';
 import { dateOnly, rupees } from '@/lib/format';
 import { downloadCsv } from '@/lib/csv';
 import { PageHeader } from '@/components/PageHeader';
+import { PrintFoot, ReportLetterhead } from '@/components/ReportLetterhead';
+import { printSheet } from '@/lib/print';
 import { KpiGrid } from '@/components/KpiGrid';
 import { StatCard } from '@/components/StatCard';
 import { RequestState } from '@/components/RequestState';
@@ -24,14 +26,15 @@ export function StockReportPage() {
     <>
       <PageHeader eyebrow={r?.branchName} title="Stock report"
         description="What your stock is worth by category, and what is sitting on the shelf without selling."
-        actions={r && <Button icon={<Download size={16} />} onClick={() => downloadCsv(`stock-report.csv`,
+        actions={r && <Flex gap={8}><Button icon={<Printer size={16} />} onClick={() => printSheet('report')}>Print</Button><Button icon={<Download size={16} />} onClick={() => downloadCsv(`stock-report.csv`,
           ['Section', 'Name', 'Pieces', 'Cost value', 'Retail value / last sold'], [
             ...r.byCategory.map((c) => ['Category', c.name, c.pieces, c.value, c.retailValue]),
             ...r.slowItems.map((s) => ['Not selling', `${s.label} (${s.sku})`, s.pieces, s.value, s.lastSold ?? 'Never']),
-          ])}>Export</Button>} />
+          ])}>Export</Button></Flex>} />
       <RequestState loading={q.isLoading} error={q.error} onRetry={() => q.refetch()}>
         {r && (
-          <>
+          <div className="report-sheet">
+            <ReportLetterhead printOnly title="Stock report" period={`${r.branchName} · not selling = ${r.slowDays} days`} />
             <KpiGrid minColumnWidth={220} style={{ marginBottom: 24 }}>
               <StatCard variant="hero" tone="primary" icon={Boxes} label="Stock at cost" value={rupees(r.totalValue)}
                 delta={`${r.totalPieces.toLocaleString()} pieces`} />
@@ -64,7 +67,8 @@ export function StockReportPage() {
                 </Card>
               </Col>
             </Row>
-          </>
+            <PrintFoot />
+          </div>
         )}
       </RequestState>
     </>

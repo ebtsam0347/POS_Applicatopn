@@ -28,7 +28,10 @@ export type Till = {
   loyalty: { enabled: boolean; pointsPer100: number; pointValue: number; minRedeem: number };
 };
 
-export type Shop = { name: string; phone: string; address: string; footer: string };
+export type Shop = {
+  name: string; phone: string; address: string; footer: string;
+  tagline: string; taxNo: string; website: string; social: string; policy: string;
+};
 
 export type Invoice = {
   id: number; invoiceNo: string; branchId: number; branchName: string; shiftId: number; invoiceDate: string; soldAt: string;

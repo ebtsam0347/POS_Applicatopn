@@ -24,5 +24,7 @@ public record InvoiceDto(long id, String invoiceNo, long branchId, String branch
 
     public record Payment(String methodCode, String methodName, String kind, BigDecimal amount, String reference) {}
 
-    public record Shop(String name, String phone, String address, String footer) {}
+    /** What a printed bill shows about the shop. The logo is read from settings by the page, not sent with every bill. */
+    public record Shop(String name, String phone, String address, String footer, String tagline, String taxNo,
+            String website, String social, String policy) {}
 }

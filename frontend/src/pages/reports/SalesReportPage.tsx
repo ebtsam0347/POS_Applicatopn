@@ -3,10 +3,12 @@ import { Button, Card, Col, Descriptions, Flex, Row, Table, Tabs } from 'antd';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { Banknote, Download, Percent, ReceiptText, TrendingUp, Undo2 } from 'lucide-react';
-import { rupees } from '@/lib/format';
+import { Banknote, Download, Printer, Percent, ReceiptText, TrendingUp, Undo2 } from 'lucide-react';
+import { dateOnly as fmtDate, rupees } from '@/lib/format';
 import { downloadCsv } from '@/lib/csv';
 import { PageHeader } from '@/components/PageHeader';
+import { PrintFoot, ReportLetterhead } from '@/components/ReportLetterhead';
+import { printSheet } from '@/lib/print';
 import { KpiGrid } from '@/components/KpiGrid';
 import { StatCard } from '@/components/StatCard';
 import { RequestState } from '@/components/RequestState';
@@ -29,12 +31,24 @@ export function SalesReportPage() {
     <>
       <PageHeader eyebrow={r?.branchName} title="Sales report"
         description="What sold, what came back and what you earned. Voided bills are left out."
-        actions={r && <Button icon={<Download size={16} />} onClick={() => exportSales(r)}>Export</Button>} />
+        actions={r && (
+          <Flex gap={8}>
+            <Button icon={<Printer size={16} />} onClick={() => printSheet('report')}>Print</Button>
+            <Button icon={<Download size={16} />} onClick={() => exportSales(r)}>Export</Button>
+          </Flex>
+        )} />
       <Flex gap={8} wrap style={{ marginBottom: 20 }}>
         <ReportRange value={range} onChange={setRange} />
       </Flex>
       <RequestState loading={q.isLoading} error={q.error} onRetry={() => q.refetch()}>
-        {r && <Body r={r} />}
+        {r && (
+          <div className="report-sheet">
+            <ReportLetterhead printOnly title="Sales report"
+              period={`${r.branchName} · ${fmtDate(iso(range[0]))} to ${fmtDate(iso(range[1]))}`} />
+            <Body r={r} />
+            <PrintFoot />
+          </div>
+        )}
       </RequestState>
     </>
   );

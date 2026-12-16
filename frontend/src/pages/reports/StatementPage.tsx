@@ -8,6 +8,8 @@ import { http } from '@/lib/http';
 import { amount, dateOnly } from '@/lib/format';
 import { downloadCsv } from '@/lib/csv';
 import { PageHeader } from '@/components/PageHeader';
+import { PrintFoot, ReportLetterhead } from '@/components/ReportLetterhead';
+import { printSheet } from '@/lib/print';
 import { RequestState } from '@/components/RequestState';
 import type { Branch } from '../admin/api';
 import { reportsApi, type Statement, type StatementLine } from './api';
@@ -103,13 +105,9 @@ function StatementSheet({ s }: { s: Statement }) {
 
   return (
     <Card style={{ maxWidth: 760 }} className="statement-sheet">
-      <div style={{ textAlign: 'center', marginBottom: 16 }}>
-        <div style={{ fontSize: 18, fontWeight: 700 }}>{s.branchName}</div>
-        <div style={{ color: token.colorTextSecondary }}>
-          {pnl ? `Profit & loss · ${dateOnly(s.from)} to ${dateOnly(s.to)}` : `Balance sheet · as on ${dateOnly(s.to)}`}
-        </div>
-        <div style={{ color: token.colorTextTertiary, fontSize: 12 }}>Amounts in rupees; brackets are negative.</div>
-      </div>
+      <ReportLetterhead title={pnl ? 'Profit & loss' : 'Balance sheet'}
+        period={`${s.branchName} · ${pnl ? `${dateOnly(s.from)} to ${dateOnly(s.to)}` : `as on ${dateOnly(s.to)}`}`} />
+      <div style={{ color: token.colorTextTertiary, fontSize: 12, marginBottom: 12, textAlign: 'right' }}>Amounts in rupees; brackets are negative.</div>
       {pnl ? (
         <>
           {section('revenue')}
@@ -129,6 +127,7 @@ function StatementSheet({ s }: { s: Statement }) {
           {total('Total liabilities and equity', result('Liabilities and equity')?.amount ?? 0, true)}
         </>
       )}
+      <PrintFoot />
     </Card>
   );
 }
@@ -146,8 +145,5 @@ function exportStatement(s: Statement) {
 
 /** Prints only the statement sheet (see pos.css). */
 function printStatement() {
-  document.body.dataset.print = 'statement';
-  const done = () => { delete document.body.dataset.print; window.removeEventListener('afterprint', done); };
-  window.addEventListener('afterprint', done);
-  window.print();
+  printSheet('statement');
 }
