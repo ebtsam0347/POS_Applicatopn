@@ -18,7 +18,11 @@ import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StreamUtils;
 
-/** RS256 key pair, read from PEM files; generated in memory when none are configured (development only). */
+/**
+ * RS256 key pair. Read from the two PEM files when they are configured; else, with a
+ * key directory (production), read from it or created there on the first start; else
+ * generated in memory (development only: every restart signs everybody out).
+ */
 @Slf4j
 @Component
 public class AuthKeys {
@@ -31,6 +35,12 @@ public class AuthKeys {
         try {
             String priv = read(loader, props.jwt().privateKeyLocation());
             String pub = read(loader, props.jwt().publicKeyLocation());
+            String dir = props.jwt().keyDir();
+            if ((priv == null || pub == null) && dir != null && !dir.isBlank()) {
+                String[] pair = fromDir(java.nio.file.Path.of(dir));
+                priv = pair[0];
+                pub = pair[1];
+            }
             if (priv == null || pub == null) {
                 log.warn("No JWT key files configured: generating a temporary key pair. "
                         + "Everyone is signed out on every restart. Set POS_JWT_PRIVATE_KEY_LOCATION and "
@@ -62,6 +72,32 @@ public class AuthKeys {
 
     public String keyId() {
         return keyId;
+    }
+
+    /** The pair in dir, created (owner-only file permissions where supported) if it isn't there yet. */
+    private static String[] fromDir(java.nio.file.Path dir) throws Exception {
+        java.nio.file.Path privFile = dir.resolve("jwt-private.pem");
+        java.nio.file.Path pubFile = dir.resolve("jwt-public.pem");
+        if (!java.nio.file.Files.exists(privFile) || !java.nio.file.Files.exists(pubFile)) {
+            java.nio.file.Files.createDirectories(dir);
+            KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
+            g.initialize(2048);
+            KeyPair kp = g.generateKeyPair();
+            java.nio.file.Files.writeString(privFile, pem("PRIVATE KEY", kp.getPrivate().getEncoded()));
+            java.nio.file.Files.writeString(pubFile, pem("PUBLIC KEY", kp.getPublic().getEncoded()));
+            try {
+                java.nio.file.Files.setPosixFilePermissions(privFile, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+            } catch (UnsupportedOperationException ignored) {
+                // Windows: the folder's own permissions apply.
+            }
+            log.info("Created a new JWT key pair in {}", dir);
+        }
+        return new String[] {java.nio.file.Files.readString(privFile), java.nio.file.Files.readString(pubFile)};
+    }
+
+    private static String pem(String type, byte[] der) {
+        return "-----BEGIN " + type + "-----\n" + Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.US_ASCII))
+                .encodeToString(der) + "\n-----END " + type + "-----\n";
     }
 
     private static String read(ResourceLoader loader, String location) throws Exception {

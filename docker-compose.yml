@@ -32,13 +32,13 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       TZ: Asia/Karachi
       POS_BOOTSTRAP_ADMIN_PASSWORD: ${POS_BOOTSTRAP_ADMIN_PASSWORD:-}
-      POS_JWT_PRIVATE_KEY_LOCATION: file:/run/keys/jwt-private.pem
-      POS_JWT_PUBLIC_KEY_LOCATION: file:/run/keys/jwt-public.pem
+      # Sign-in keys are created in the jwtkeys volume on the first start.
+      POS_JWT_KEY_DIR: /run/keys
       POS_COOKIE_SECURE: "true"
       POS_SHOPIFY_SHOP_DOMAIN: ${POS_SHOPIFY_SHOP_DOMAIN:-}
       POS_SHOPIFY_ACCESS_TOKEN: ${POS_SHOPIFY_ACCESS_TOKEN:-}
     volumes:
-      - ./deploy/keys:/run/keys:ro
+      - jwtkeys:/run/keys
 
   web:
     build: ./frontend
@@ -56,5 +56,6 @@ services:
 
 volumes:
   pgdata:
+  jwtkeys:
   caddy_data:
   caddy_config:

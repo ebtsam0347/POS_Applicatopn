@@ -2,3 +2,5 @@
 deploy/keys/
 backups/
 logs/
+deploy/FIRST-LOGIN.txt
+deploy/caddy-root.crt

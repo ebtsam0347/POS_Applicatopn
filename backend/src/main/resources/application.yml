@@ -56,6 +56,8 @@ pos:
       # restart then signs everybody out.
       private-key-location: ${POS_JWT_PRIVATE_KEY_LOCATION:}
       public-key-location: ${POS_JWT_PUBLIC_KEY_LOCATION:}
+      # Production: keys are kept in this folder and created there on the first start.
+      key-dir: ${POS_JWT_KEY_DIR:}
     refresh-cookie:
       name: pos_refresh
       path: /api/auth

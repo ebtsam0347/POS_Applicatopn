@@ -13,7 +13,7 @@ public record AuthProperties(
         BootstrapAdmin bootstrapAdmin) {
 
     public record Jwt(String issuer, Duration accessTokenTtl, Duration refreshTokenTtl,
-                      String privateKeyLocation, String publicKeyLocation) {}
+                      String privateKeyLocation, String publicKeyLocation, String keyDir) {}
 
     public record RefreshCookie(String name, String path, boolean secure) {}
 

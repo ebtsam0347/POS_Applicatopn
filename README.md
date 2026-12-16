@@ -28,26 +28,22 @@ Plan: *POS + Double-Entry Accounts — plan* (Claude doc). Design: *POS design d
 | Running the shop (simplest) | Docker Desktop |
 | Developing | JDK 25, Maven 3.9+, Node 22, Docker Desktop (for PostgreSQL and the tests) |
 
-## First start on the shop PC
+## First start on the shop PC (going live)
 
-```powershell
-copy .env.example .env          # then edit .env: DB_PASSWORD and POS_BOOTSTRAP_ADMIN_PASSWORD
-.\scripts\generate-keys.ps1      # once: the key that signs sign-ins
-docker compose up -d --build
-```
+1. Install **Docker Desktop**, turn on *Start Docker Desktop when you sign in*, and start it.
+2. Copy the `pos-app` folder to the shop PC and double-click **`prod-setup.bat`**. It:
+   - creates `.env` with a random database password and a first-start admin password, and sets the site address to this PC's network address (e.g. `https://192.168.1.10`);
+   - builds and starts the database, the backend and the web server (HTTPS) with `docker compose`. The first time takes several minutes. Everything restarts by itself after a power cut once Docker Desktop is running;
+   - schedules the nightly backup at 02:00 (Task Scheduler, *Urban Grid POS backup*);
+   - copies the HTTPS certificate to `deploy\caddy-root.crt`.
+   Progress is in `logs\prod-status.txt`.
+3. Open `deploy\FIRST-LOGIN.txt` for the address and the first admin password, sign in, choose your own password, then delete that file.
+4. **On every till** (and on this PC), install `deploy\caddy-root.crt` once: double-click → *Install Certificate* → *Local Machine* → *Place all certificates in the following store* → *Trusted Root Certification Authorities*. Then open the site address in Chrome.
+5. Work through **Admin → Go-live checklist**.
 
-Open `https://localhost` (or the `POS_SITE_ADDRESS` from `.env` on the other tills).
-Sign in as **admin** with `POS_BOOTSTRAP_ADMIN_PASSWORD`; you'll be asked to choose
-your own password. If you left it empty, the temporary password is printed once in
-`docker compose logs backend`.
+New code: double-click **`prod-update.bat`** (backup first, then rebuild and restart; data stays). Backup now: **`prod-backup.bat`**.
 
-**Trust the HTTPS certificate on each till (once):** Caddy makes its own certificate
-for the shop network. Copy it out and install it as a trusted root:
-
-```powershell
-docker compose cp web:/data/caddy/pki/authorities/local/root.crt .\caddy-root.crt
-# Double-click caddy-root.crt → Install Certificate → Local Machine → "Trusted Root Certification Authorities"
-```
+Ports 80 and 443 must be free (stop IIS or another web server). The database is not reachable from the network; only the web server is. The sign-in keys are created on the first start in a Docker volume; losing them only signs everyone out.
 
 ## Developing
 
@@ -110,15 +106,15 @@ cd ..\frontend; npm run typecheck; npm run lint; npm run build
 a USB drive (`-UsbFolder E:\POS-Backups`) and to the cloud (set `BACKUP_RCLONE_REMOTE`
 in `.env`; use an rclone *crypt* remote so the copy is encrypted).
 
-Schedule it nightly at 2 AM (PowerShell as Administrator):
+`prod-setup.bat` schedules it nightly at 02:00 (with `BACKUP_USB_FOLDER` from `.env`, if set). To do it by hand:
 
 ```powershell
-$a = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -File `"$PWD\scripts\backup.ps1`" -UsbFolder E:\POS-Backups"
-Register-ScheduledTask -TaskName "POS nightly backup" -Action $a -Trigger (New-ScheduledTaskTrigger -Daily -At 2am) -RunLevel Highest
+$a = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$PWD\scripts\backup.ps1`" -UsbFolder E:\POS-Backups"
+Register-ScheduledTask -TaskName "Urban Grid POS backup" -Action $a -Trigger (New-ScheduledTaskTrigger -Daily -At 2am)
 ```
 
 Restore (replaces all data): `.\scripts\restore.ps1 -File .\backups\pos_YYYY-MM-DD_HHMM.dump`.
-Also back up `deploy\keys\` and `.env`. Test a restore once a month.
+Also keep a copy of `.env` somewhere safe (it holds the database password). Test a restore once a month.
 
 ## Roles
 

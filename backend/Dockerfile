@@ -9,7 +9,7 @@ RUN mvn -q -B -DskipTests package
 # Run
 FROM eclipse-temurin:25-jre
 ENV TZ=Asia/Karachi
-RUN useradd --system --uid 10001 pos
+RUN useradd --system --uid 10001 pos && mkdir -p /run/keys && chown pos /run/keys
 WORKDIR /app
 COPY --from=build /src/target/pos-*.jar app.jar
 USER pos
