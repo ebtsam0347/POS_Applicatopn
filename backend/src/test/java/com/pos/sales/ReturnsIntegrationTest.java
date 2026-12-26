@@ -190,6 +190,38 @@ class ReturnsIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
+    void unpaidPiecesComeOffTheAccountNotOutOfTheDrawer() throws Exception {
+        String admin = adminToken();
+        long item = stockedItem(admin);
+        long cust = customer(admin, "10000");
+        String cashier = readyUser("CASHIER");
+        openShift(cashier);
+        String bill = sell(cashier, "\"customerId\":" + cust + ",\"lines\":[{\"variantId\":" + item + ",\"qty\":2}],"
+                + "\"payments\":[{\"methodCode\":\"CREDIT\",\"amount\":5000}]");
+        long invoice = id(bill, "$.id");
+        long line = id(bill, "$.lines[0].id");
+
+        // Nothing paid yet: no cash and no credit note, and nothing changes
+        for (String method : new String[] {"CASH", "STORE_CREDIT"}) {
+            returnItems(cashier, invoice, line, 1, method, "")
+                    .andExpect(status().is(422)).andExpect(jsonPath("$.code").value("REFUND_NOT_PAID"));
+        }
+        assertThat(stock(item)).isEqualTo(8);
+        assertThat(expectedCash(cashier)).isEqualByComparingTo("1000");
+
+        // One of the two pieces paid off: that much can come back in cash, the other can't
+        mvc.perform(post("/sales/customer-receipts").header("Authorization", "Bearer " + cashier).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"customerId\":" + cust + ",\"methodCode\":\"CASH\",\"amount\":2500}"))
+                .andExpect(status().isCreated());
+        returnItems(cashier, invoice, line, 1, "CASH", "").andExpect(status().isCreated());
+        returnItems(cashier, invoice, line, 1, "CASH", "")
+                .andExpect(status().is(422)).andExpect(jsonPath("$.code").value("REFUND_NOT_PAID"));
+        returnItems(cashier, invoice, line, 1, "ACCOUNT", "").andExpect(status().isCreated());
+        assertThat(owes(cust)).isEqualByComparingTo("0");
+        assertThat(expectedCash(cashier)).isEqualByComparingTo("1000");
+    }
+
+    @Test
     void oldBillsNeedAManagerToTakeThemBack() throws Exception {
         String admin = adminToken();
         long item = stockedItem(admin);

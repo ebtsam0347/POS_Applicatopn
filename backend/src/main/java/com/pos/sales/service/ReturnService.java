@@ -56,6 +56,8 @@ import org.springframework.transaction.annotation.Transactional;
  * (their share of the bill's discounts), never more than were sold less earlier
  * returns. Within the return window (setting "sales.return-days") any cashier can
  * take a return; after it, sales.returns.write or a manager's approval is needed.
+ * Pieces sold on account and not paid for yet come off the customer's account, never
+ * out of the drawer or into a credit note.
  * Stock goes back at the cost it left at, so the Inventory account and stock value
  * stay equal.
  *
@@ -171,6 +173,7 @@ public class ReturnService {
         gross = Money.of(gross);
         BigDecimal total = "CASH".equals(method) ? CheckoutService.roundTo(exact, settings.getInt("sales.round-to", 1)) : exact;
         if (total.signum() < 0) total = Money.ZERO;
+        if (!"ACCOUNT".equals(method)) checkPaidFor(inv, exact);
 
         LocalDateTime now = LocalDateTime.now();
         long refundAccount;
@@ -258,6 +261,31 @@ public class ReturnService {
         audit.record("sale.returned", "return", r.getId(), r.getReason(), Map.of("number", r.getReturnNo(),
                 "bill", inv.getInvoiceNo(), "refund", method, "total", total));
         return returnDto(r.getId());
+    }
+
+    /**
+     * Cash and credit notes give back only money the customer has paid. What is still
+     * owed for this bill is its on-account part less returns already taken off the
+     * account, but no more than the customer owes in all (payments aren't tied to bills).
+     */
+    private void checkPaidFor(Invoice inv, BigDecimal refund) {
+        if (inv.getCustomerId() == null) return;
+        BigDecimal onAccount = payments.findByInvoiceIdOrderByLineNo(inv.getId()).stream()
+                .filter(p -> "CREDIT".equals(p.getKind())).map(InvoicePayment::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (onAccount.signum() == 0) return;
+        BigDecimal billLeft = inv.getTotal();
+        for (SaleReturn r : returns.findByInvoiceIdOrderById(inv.getId())) {
+            billLeft = billLeft.subtract(r.getTotal());
+            if ("ACCOUNT".equals(r.getRefundMethod())) onAccount = onAccount.subtract(r.getTotal());
+        }
+        BigDecimal unpaid = onAccount.min(query.customerBalance(inv.getCustomerId()));
+        if (unpaid.signum() <= 0) return;
+        BigDecimal paid = billLeft.subtract(unpaid).max(BigDecimal.ZERO);
+        if (refund.compareTo(paid) > 0) {
+            throw ApiException.unprocessable("REFUND_NOT_PAID", "Rs " + unpaid.toPlainString()
+                    + " of this bill is still owed on account. Take the return off the customer's account instead.");
+        }
     }
 
     @Transactional

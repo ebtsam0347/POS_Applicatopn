@@ -21,7 +21,8 @@ export function ReturnDrawer({ invoice, open, onClose, onDone }: {
   const { token } = useToken();
   const qc = useQueryClient();
   const [qty, setQty] = useState<Record<number, number>>({});
-  const [method, setMethod] = useState<RefundMethod>('STORE_CREDIT');
+  const [method, setMethod] = useState<RefundMethod>(
+    invoice.payments.some((p) => p.kind === 'CREDIT') ? 'ACCOUNT' : 'STORE_CREDIT');
   const [reason, setReason] = useState('');
   const [key] = useState(newKey);
   const [busy, setBusy] = useState(false);
