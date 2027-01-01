@@ -16,7 +16,7 @@ import { METHOD_LOOK } from './tillLook';
  * What fills the bill area while it is empty: the branch's best sellers as one-tap
  * tiles (most sales are a handful of items), and the keys that run the till.
  */
-export function EmptyBill({ onPick, savedNote }: { onPick: (q: QuickItem) => void; savedNote?: ReactNode }) {
+export function EmptyBill({ onPick, savedNote, top }: { onPick: (q: QuickItem) => void; savedNote?: ReactNode; top?: ReactNode }) {
   const { token } = theme.useToken();
   const [cat, setCat] = useState<number | null>(null);
   const quick = useQuery({
@@ -32,6 +32,7 @@ export function EmptyBill({ onPick, savedNote }: { onPick: (q: QuickItem) => voi
   const Head = cat ? PackageCheck : anySold ? Flame : PackageCheck;
   return (
     <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 14, minHeight: '100%' }}>
+      {top}
       {savedNote}
       <CategoryTabs value={cat} onChange={setCat} />
       <div>

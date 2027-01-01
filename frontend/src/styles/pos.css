@@ -164,3 +164,9 @@
 .till-pop { animation: till-pop .5s cubic-bezier(.2,1.4,.4,1); }
 @keyframes till-pop { from { transform: scale(.6); opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { .till-pop { animation: none; } }
+/* Till: shift pulse on the empty bill, and the confetti when the day's target is reached */
+@media (max-width: 1100px) { .till-pulse { grid-template-columns: minmax(0, 1fr) !important; } }
+.till-confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.till-confetti span { position: absolute; top: -14px; animation: till-fall 2.6s cubic-bezier(.3,.6,.5,1) forwards; }
+@keyframes till-fall { to { top: 110%; transform: rotate(540deg) translateX(18px); opacity: .2; } }
+@media (prefers-reduced-motion: reduce) { .till-confetti { display: none; } }

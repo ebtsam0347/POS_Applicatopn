@@ -28,6 +28,7 @@ import { WhatsAppButton } from './WhatsApp';
 import { OfflineBar } from './OfflineBar';
 import { EmptyBill, MethodPicker, PaidCard, TotalDisplay } from './TillParts';
 import { openCustomerScreen, useDisplayFeed } from './display';
+import { TillPulse } from './TillPulse';
 import { VariantPicker, type QuickItem } from './TillPicker';
 import { isOffline, keepSale, lookupOffline, nextOfflineRef, useCatalogCopy, useOfflineQueue, type OfflineQueue } from './offline';
 import { HoldButtons, TakePaymentButton, TillReturnButton, loadHeld, saveHeld, type HeldBill } from './TillExtras';
@@ -421,7 +422,8 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
             {lines.length === 0 ? (
               <EmptyBill onPick={(q: QuickItem) => (q.variants > 1
                 ? setPicking({ id: q.item.productId, name: q.item.productName, category: q.category, current: q.item.variantId })
-                : add(q.item))} />
+                : add(q.item))}
+                top={till.shift ? <TillPulse shiftId={till.shift.id} branchId={user?.branch?.id ?? 0} /> : undefined} />
             ) : lines.map((l, i) => (
               <CartRow key={l.key} n={i + 1} line={l}
                 flashAt={flash && flash.id === l.item.variantId && !l.discAmount && !l.discPercent ? flash.at : undefined}
