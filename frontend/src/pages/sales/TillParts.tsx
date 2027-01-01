@@ -2,12 +2,12 @@ import type { ReactNode } from 'react';
 import { Flex, Skeleton, theme } from 'antd';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Banknote, Check, CreditCard, Flame, PackageCheck, ReceiptText } from 'lucide-react';
+import { Banknote, Check, CreditCard, Flame, PackageCheck, ReceiptText, Star } from 'lucide-react';
 import { http } from '@/lib/http';
 import { shortAmount } from '@/lib/format';
 import { KbdHint } from '@/components/KbdHint';
 import { optionsLabel } from '@/pages/catalog/api';
-import type { PaymentMethodRef } from './api';
+import type { Invoice, PaymentMethodRef } from './api';
 
 import { CategoryBadge, CategoryTabs, type QuickItem } from './TillPicker';
 import { METHOD_LOOK } from './tillLook';
@@ -92,7 +92,7 @@ function QuickTile({ q, onPick }: { q: QuickItem; onPick: (q: QuickItem) => void
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5,
           color: out ? token.colorErrorText : low ? token.colorWarningText : token.colorTextTertiary }}>
           <span aria-hidden style={{ width: 6, height: 6, borderRadius: 999, background: dot }} />
-          {out ? 'Out of stock' : `${q.stock} in stock`}
+          {out ? 'Out of stock' : low ? `Only ${q.stock} left` : `${q.stock} in stock`}
         </span>
       </Flex>
     </button>
@@ -180,4 +180,38 @@ function methodLook(kind: string, name: string) {
   if (/easy/i.test(name)) return { ...base, color: '#15803D' };
   if (kind === 'CASH') return { ...base, Icon: Banknote };
   return base;
+}
+
+/**
+ * Shown in the payment panel once a bill is paid: what to hand back, the points the
+ * customer earned, and reprint / WhatsApp / next bill, so the cashier finishes the sale here.
+ */
+export function PaidCard({ invoice, actions }: { invoice: Invoice; actions: ReactNode }) {
+  const { token } = theme.useToken();
+  const paidBy = invoice.payments.map((p) => p.methodName).join(' + ') || 'cash';
+  return (
+    <Flex vertical align="center" gap={10} style={{ padding: '22px 16px 16px', textAlign: 'center' }}>
+      <span className="till-pop" style={{
+        width: 60, height: 60, borderRadius: 999, display: 'grid', placeItems: 'center', color: '#fff',
+        background: token.colorSuccess, boxShadow: `0 0 0 8px ${token.colorSuccessBg}`,
+      }}><Check size={30} strokeWidth={3} /></span>
+      <span style={{ fontSize: 20, fontWeight: 700, color: token.colorTextHeading, marginTop: 4 }}>Payment received</span>
+      <span style={{ fontSize: 13, color: token.colorTextSecondary }}>{invoice.invoiceNo} · paid by {paidBy}</span>
+      {invoice.changeDue > 0 && (
+        <Flex vertical gap={2} style={{ width: '100%', boxSizing: 'border-box', padding: 12, borderRadius: 12, background: token.colorSuccessBg }}>
+          <span style={{ fontSize: 13, fontWeight: 600, color: token.colorSuccessText }}>Give back</span>
+          <span className="money" style={{ fontSize: 34, fontWeight: 800, lineHeight: 1.1, color: token.colorSuccessText }}>
+            Rs {shortAmount(invoice.changeDue)}
+          </span>
+        </Flex>
+      )}
+      {invoice.loyalty && invoice.loyalty.earned > 0 && (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, padding: '6px 12px',
+          borderRadius: 999, color: token.colorWarningText, background: token.colorWarningBg }}>
+          <Star size={13} fill="currentColor" /> {invoice.customerName?.split(' ')[0] ?? 'Customer'} earned {invoice.loyalty.earned} points
+        </span>
+      )}
+      <Flex vertical gap={8} style={{ width: '100%', marginTop: 6 }}>{actions}</Flex>
+    </Flex>
+  );
 }

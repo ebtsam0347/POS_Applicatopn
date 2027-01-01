@@ -6,7 +6,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
-  ArrowLeft, Banknote, Barcode, CheckCircle2, Clock, CreditCard, HandCoins, Layers, MessageCircle, Minus, Percent, Phone, Plus,
+  ArrowLeft, Banknote, MonitorSmartphone, Barcode, Clock, CreditCard, HandCoins, Layers, MessageCircle, Minus, Percent, Phone, Plus,
   Printer, ReceiptText, Star, Trash2, UserPlus, UserRound, X,
 } from 'lucide-react';
 import dayjs from 'dayjs';
@@ -26,7 +26,8 @@ import { ManagerApproval } from './ManagerApproval';
 import { Receipt, printReceipt } from './Receipt';
 import { WhatsAppButton } from './WhatsApp';
 import { OfflineBar } from './OfflineBar';
-import { EmptyBill, MethodPicker, TotalDisplay } from './TillParts';
+import { EmptyBill, MethodPicker, PaidCard, TotalDisplay } from './TillParts';
+import { openCustomerScreen, useDisplayFeed } from './display';
 import { VariantPicker, type QuickItem } from './TillPicker';
 import { isOffline, keepSale, lookupOffline, nextOfflineRef, useCatalogCopy, useOfflineQueue, type OfflineQueue } from './offline';
 import { HoldButtons, TakePaymentButton, TillReturnButton, loadHeld, saveHeld, type HeldBill } from './TillExtras';
@@ -119,6 +120,9 @@ function TillHeader({ till, userName, role, onShift }: { till: Till; userName: s
         </span>
       )}
       <div style={{ flex: 1 }} />
+      <Tooltip title="Open the screen that faces the customer; drag it onto the second monitor">
+        <Button icon={<MonitorSmartphone size={16} />} onClick={openCustomerScreen}>Customer screen</Button>
+      </Tooltip>
       <Link to="/sales/invoices"><Button icon={<ReceiptText size={16} />}>Bills</Button></Link>
       {till.shift && <TillReturnButton />}
       {till.shift && canReceive && <TakePaymentButton till={till} />}
@@ -209,6 +213,19 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
     : due > 0 ? `Rs ${amount(due, false)} still due`
     : nonCash > total ? 'Only cash can give change'
     : needsCustomer ? 'Pick the customer for a sale on account' : null;
+
+  useDisplayFeed({
+    cashier: user?.fullName?.split(' ')[0] ?? '',
+    customer: customer?.name ?? null,
+    points: loyaltyOn && points.data ? pointsBalance : null,
+    lines: lines.map((l) => ({ name: l.item.productName, variant: optionsLabel(l.item), qty: l.qty, gross: l.item.price * l.qty, net: l.item.price * l.qty - lineDiscount(l) })),
+    gross, discount, total, pieces,
+    done: done ? {
+      invoiceNo: done.invoiceNo, total: done.total, change: done.changeDue, customer: done.customerName,
+      earned: done.loyalty?.earned ?? 0, balance: done.loyalty?.balance ?? null,
+    } : null,
+  });
+  const paidView = !!done && lines.length === 0;
 
   const [flash, setFlash] = useState<{ id: number; at: number } | null>(null);
   const [picking, setPicking] = useState<{ id: number; name: string; category?: string | null; current?: number } | null>(null);
@@ -404,19 +421,7 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
             {lines.length === 0 ? (
               <EmptyBill onPick={(q: QuickItem) => (q.variants > 1
                 ? setPicking({ id: q.item.productId, name: q.item.productName, category: q.category, current: q.item.variantId })
-                : add(q.item))} savedNote={done && (
-                <Flex align="center" gap={12} wrap style={{ padding: '12px 14px', borderRadius: 10,
-                  background: token.colorSuccessBg, border: `1px solid ${token.colorSuccessBorder}` }}>
-                  <CheckCircle2 size={20} color={token.colorSuccess} />
-                  <span style={{ fontWeight: 600 }}>Bill {done.invoiceNo} saved</span>
-                  <span className="money" style={{ color: token.colorTextSecondary }}>
-                    {rupees(done.total)}{done.changeDue > 0 ? `, change ${rupees(done.changeDue)}` : ''}
-                  </span>
-                  <div style={{ flex: 1 }} />
-                  <Button size="small" icon={<Printer size={14} />} onClick={() => printReceipt()}>Reprint</Button>
-                  <WhatsAppButton invoice={done} icon={<MessageCircle size={14} />} />
-                </Flex>
-              )} />
+                : add(q.item))} />
             ) : lines.map((l, i) => (
               <CartRow key={l.key} n={i + 1} line={l}
                 flashAt={flash && flash.id === l.item.variantId && !l.discAmount && !l.discPercent ? flash.at : undefined}
@@ -477,6 +482,14 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
           ...(roundOff !== 0 ? [{ label: 'Rounding', value: `${roundOff > 0 ? '+' : '−'}${rupees(Math.abs(roundOff))}` }] : []),
         ]} />
 
+        {paidView && done ? (
+          <PaidCard invoice={done} actions={<>
+            <Flex gap={8}>
+              <Button size="large" icon={<Printer size={16} />} onClick={() => printReceipt()} style={{ flex: 1 }}>Reprint</Button>
+              <div style={{ flex: 1, display: 'grid' }}><WhatsAppButton invoice={done} icon={<MessageCircle size={16} />} /></div>
+            </Flex>
+          </>} />
+        ) : (
         <div style={{ padding: '14px 16px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <Flex justify="space-between" align="center">
             <span className="till-label" style={{ fontSize: 13 }}><CreditCard size={14} /> Payment</span>
@@ -538,12 +551,20 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
 
           {error && <Alert type="error" showIcon title={error} closable onClose={() => setError(null)} />}
         </div>
+        )}
         </div>
         <div style={{ padding: 12, borderTop: `1px solid ${token.colorBorderSecondary}`, flexShrink: 0 }}>
+          {paidView ? (
+            <Button size="large" block onClick={() => { setDone(null); setTimeout(() => scanRef.current?.focus(), 0); }}
+              style={{ height: 54, fontSize: 17, fontWeight: 700, borderRadius: 10, background: token.colorTextHeading, color: token.colorBgElevated, border: 0 }}>
+              Start the next bill
+            </Button>
+          ) : (
           <Button type="primary" size="large" block disabled={!!payProblem} loading={busy} onClick={() => void pay()}
-            style={{ height: 54, fontSize: 17, fontWeight: 600, borderRadius: 10 }}>
+            style={{ height: 54, fontSize: 17, fontWeight: 600, borderRadius: 10, boxShadow: payProblem ? undefined : '0 8px 20px rgba(0,0,0,0.12)' }}>
             {payProblem ?? <>Pay {rupees(total)} <span style={{ opacity: 0.65, fontSize: 12, marginLeft: 8, fontWeight: 500 }}>F8</span></>}
           </Button>
+          )}
         </div>
       </aside>
 
@@ -554,7 +575,6 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
         onCancel={() => setReservedApproval(null)}
         onApproved={(t, name) => { setReservedApproval(null); message.success(`Approved by ${name}`); void pay({ reserved: t }); }} />
       {done && <Receipt invoice={done} />}
-      {done && <SavedToast invoice={done} />}
     </main>
   );
 }
@@ -568,20 +588,6 @@ function quickCash(total: number): number[] {
     out.add(up > total ? up : up + step);
   }
   return [...out].sort((a, b) => a - b).slice(0, 4);
-}
-
-function SavedToast({ invoice }: { invoice: Invoice }) {
-  const { token } = useToken();
-  return (
-    <div role="status" style={{
-      position: 'fixed', left: '50%', transform: 'translateX(-50%)', top: 72, zIndex: 20, display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px',
-      background: token.colorBgElevated, border: `1px solid ${token.colorBorderSecondary}`, borderRadius: 10, boxShadow: token.boxShadowSecondary,
-    }}>
-      <CheckCircle2 size={18} color={token.colorSuccess} />
-      <span>Bill <strong>{invoice.invoiceNo}</strong> · {rupees(invoice.total)}
-        {invoice.changeDue > 0 && <> · change <strong>{rupees(invoice.changeDue)}</strong></>}</span>
-    </div>
-  );
 }
 
 // ------------------------------------------------------------------ pieces

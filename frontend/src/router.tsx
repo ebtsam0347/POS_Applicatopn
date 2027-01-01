@@ -42,6 +42,7 @@ import { TillPage } from './pages/sales/TillPage';
 import { InvoicesPage } from './pages/sales/InvoicesPage';
 import { ShiftsPage } from './pages/sales/ShiftsPage';
 import { SalesReportPage } from './pages/reports/SalesReportPage';
+import { CustomerDisplay } from './pages/sales/CustomerDisplay';
 import { StatementPage } from './pages/reports/StatementPage';
 import { StockReportPage } from './pages/reports/StockReportPage';
 import { CustomersOwingPage } from './pages/reports/CustomersOwingPage';
@@ -219,8 +220,21 @@ const tillRoute = createRoute({
   component: TillPage,
 });
 
+/** The screen facing the customer: full screen, fed by the till in this browser. */
+const customerDisplayRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/pos/display',
+  beforeLoad: ({ context, location }) => {
+    if (context.auth.status === 'guest') throw redirect({ to: '/login', search: { redirect: location.href } });
+    if (context.auth.status === 'must-change-password') throw redirect({ to: '/change-password' });
+    need('sales.invoices.write')({ context });
+  },
+  component: CustomerDisplay,
+});
+
 const routeTree = rootRoute.addChildren([
   tillRoute,
+  customerDisplayRoute,
   loginRoute,
   changePasswordRoute,
   appRoute.addChildren([

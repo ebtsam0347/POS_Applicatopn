@@ -161,3 +161,6 @@
 .till-row:hover { background: color-mix(in srgb, var(--ant-color-primary) 3%, transparent); }
 @media (prefers-reduced-motion: reduce) { .till-flash { animation: none; } .till-size:active { transform: none; } }
 .till-scan .ant-select, .till-scan .ant-select:focus-within { outline: none !important; }
+.till-pop { animation: till-pop .5s cubic-bezier(.2,1.4,.4,1); }
+@keyframes till-pop { from { transform: scale(.6); opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .till-pop { animation: none; } }
