@@ -6,7 +6,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
-  ArrowLeft, Banknote, MonitorSmartphone, Barcode, Clock, CreditCard, HandCoins, Layers, MessageCircle, Minus, Percent, Phone, Plus,
+  ArrowLeft, Banknote, MonitorSmartphone, Volume2, VolumeX, Barcode, Clock, CreditCard, HandCoins, Layers, MessageCircle, Minus, Percent, Phone, Plus,
   Printer, ReceiptText, Star, Trash2, UserPlus, UserRound, X,
 } from 'lucide-react';
 import dayjs from 'dayjs';
@@ -28,7 +28,8 @@ import { WhatsAppButton } from './WhatsApp';
 import { OfflineBar } from './OfflineBar';
 import { EmptyBill, MethodPicker, PaidCard, TotalDisplay } from './TillParts';
 import { openCustomerScreen, useDisplayFeed } from './display';
-import { TillPulse } from './TillPulse';
+import { ShiftPulse } from './TillPulse';
+import { beep, chime, setSoundOn, soundOn } from '@/lib/sound';
 import { VariantPicker, type QuickItem } from './TillPicker';
 import { isOffline, keepSale, lookupOffline, nextOfflineRef, useCatalogCopy, useOfflineQueue, type OfflineQueue } from './offline';
 import { HoldButtons, TakePaymentButton, TillReturnButton, loadHeld, saveHeld, type HeldBill } from './TillExtras';
@@ -100,6 +101,9 @@ function TillBody({ till, userName, role, refresh }: { till: Till; userName: str
 
 function TillHeader({ till, userName, role, onShift }: { till: Till; userName: string; role: string; onShift: () => void }) {
   const { token } = useToken();
+  const { user } = useAuth();
+  const branchId = user?.branch?.id ?? 0;
+  const [sound, setSound] = useState(soundOn);
   const canReceive = useCan('sales.receipts.write');
   return (
     <header style={{
@@ -120,7 +124,13 @@ function TillHeader({ till, userName, role, onShift }: { till: Till; userName: s
           <Clock size={14} /> Shift {till.shift.shiftNo} · since {dayjs(till.shift.openedAt).format('h:mm A')}
         </span>
       )}
+      {till.shift && <ShiftPulse shiftId={till.shift.id} branchId={branchId} />}
       <div style={{ flex: 1 }} />
+      <Tooltip title={sound ? 'Till sounds are on' : 'Till sounds are off'}>
+        <Button type="text" aria-label={sound ? 'Turn till sounds off' : 'Turn till sounds on'} aria-pressed={sound}
+          icon={sound ? <Volume2 size={18} /> : <VolumeX size={18} />}
+          onClick={() => { setSoundOn(!sound); setSound(!sound); if (!sound) setTimeout(beep, 0); }} />
+      </Tooltip>
       <Tooltip title="Open the screen that faces the customer; drag it onto the second monitor">
         <Button icon={<MonitorSmartphone size={16} />} onClick={openCustomerScreen}>Customer screen</Button>
       </Tooltip>
@@ -236,6 +246,7 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
     setDone(null);
     setError(null);
     setFlash({ id: item.variantId, at: Date.now() });
+    beep();
     setLines((ls) => {
       const i = ls.findIndex((l) => l.item.variantId === item.variantId && !l.discAmount && !l.discPercent);
       if (i >= 0) return ls.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l));
@@ -279,6 +290,7 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
         reservedOverrideToken: tokens?.reserved,
       });
       setDone(inv);
+      chime();
       reset();
       void qc.invalidateQueries({ queryKey: ['shift-summary'] });
       void qc.invalidateQueries({ queryKey: ['stock'] });
@@ -422,8 +434,7 @@ function Register({ till, offline }: { till: Till; offline: OfflineQueue }) {
             {lines.length === 0 ? (
               <EmptyBill onPick={(q: QuickItem) => (q.variants > 1
                 ? setPicking({ id: q.item.productId, name: q.item.productName, category: q.category, current: q.item.variantId })
-                : add(q.item))}
-                top={till.shift ? <TillPulse shiftId={till.shift.id} branchId={user?.branch?.id ?? 0} /> : undefined} />
+                : add(q.item))} />
             ) : lines.map((l, i) => (
               <CartRow key={l.key} n={i + 1} line={l}
                 flashAt={flash && flash.id === l.item.variantId && !l.discAmount && !l.discPercent ? flash.at : undefined}

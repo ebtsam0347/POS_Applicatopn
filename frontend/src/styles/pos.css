@@ -165,8 +165,14 @@
 @keyframes till-pop { from { transform: scale(.6); opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { .till-pop { animation: none; } }
 /* Till: shift pulse on the empty bill, and the confetti when the day's target is reached */
-@media (max-width: 1100px) { .till-pulse { grid-template-columns: minmax(0, 1fr) !important; } }
-.till-confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.till-confetti { position: fixed; inset: 0; z-index: 1000; pointer-events: none; overflow: hidden; }
 .till-confetti span { position: absolute; top: -14px; animation: till-fall 2.6s cubic-bezier(.3,.6,.5,1) forwards; }
 @keyframes till-fall { to { top: 110%; transform: rotate(540deg) translateX(18px); opacity: .2; } }
 @media (prefers-reduced-motion: reduce) { .till-confetti { display: none; } }
+.till-tile { transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
+.till-tile:hover { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(26, 23, 20, 0.08); }
+.till-tile .till-add { transition: transform .15s ease; }
+.till-tile:hover .till-add { transform: scale(1.1); }
+.till-pulse-pill { transition: border-color .15s ease, box-shadow .15s ease; }
+.till-pulse-pill:hover { box-shadow: 0 2px 8px rgba(26, 23, 20, 0.08); }
+@media (prefers-reduced-motion: reduce) { .till-tile, .till-tile:hover, .till-tile .till-add { transform: none; transition: none; } }

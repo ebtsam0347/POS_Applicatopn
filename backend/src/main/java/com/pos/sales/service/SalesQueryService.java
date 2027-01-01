@@ -260,13 +260,19 @@ public class SalesQueryService {
                 left join catalog.categories c on c.id = p.category_id
                 left join inventory.stock_levels sl on sl.variant_id = v.id and sl.branch_id = :b
                 where v.active and p.active order by t.sold desc, v.id limit 12""", p, QUICK_MAP);
-        if (!top.isEmpty()) return top;
-        return jdbc.query(sold + QUICK_COLS + """
+        if (top.size() >= 12) return top;
+        // Fewer than 12 best sellers: fill the shelf with the newest items in stock.
+        List<Long> have = top.stream().map((q) -> q.item().variantId()).toList();
+        p.addValue("have", have.isEmpty() ? List.of(-1L) : have).addValue("room", 24 - top.size());
+        List<QuickItem> more = jdbc.query(sold + QUICK_COLS + """
                 from catalog.variants v join catalog.products p on p.id = v.product_id
                 left join catalog.categories c on c.id = p.category_id
                 join inventory.stock_levels sl on sl.variant_id = v.id and sl.branch_id = :b and sl.qty > 0
                 left join t on t.variant_id = v.id
-                where v.active and p.active order by v.id desc limit 12""", p, QUICK_MAP);
+                where v.active and p.active and v.id not in (:have) order by v.id desc limit :room""", p, QUICK_MAP);
+        List<QuickItem> all = new java.util.ArrayList<>(top);
+        all.addAll(more);
+        return all;
     }
 
     /** Every size and colour of one product with this branch's stock, for the till's picker. */
