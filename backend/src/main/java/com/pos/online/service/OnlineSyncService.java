@@ -25,7 +25,8 @@ import org.springframework.stereotype.Service;
  * branch's shelf stock less what open online orders hold is sent to the chosen
  * Shopify location, but only when it differs from what was sent last (or on the
  * nightly full re-send). Order pull: orders changed since the last pull are read and
- * handed to {@link OnlineOrderService}; the pull remembers how far it got.
+ * handed to {@link OnlineOrderService}; the pull remembers how far it got, and never
+ * moves past an order it could not save.
  * A job never runs twice at once.
  */
 @Slf4j
@@ -148,19 +149,26 @@ public class OnlineSyncService {
         });
         Instant since = state("orders.since").map(Instant::parse).orElse(syncStarted.minus(FIRST_PULL_LOOKBACK));
         Instant newest = since;
+        Instant oldestUnsaved = null;
         Map<OnlineOrderService.Outcome, Integer> count = new HashMap<>();
         List<String> problems = new ArrayList<>();
         String cursor = null;
         for (int page = 0; page < 200; page++) {
             ShopifyGateway.OrdersPage pg = shopify.ordersUpdatedSince(since, cursor);
             for (Order o : pg.orders()) {
-                handle(o, syncStarted, count, problems);
+                if (!handle(o, syncStarted, count, problems) && o.updatedAt() != null
+                        && (oldestUnsaved == null || o.updatedAt().isBefore(oldestUnsaved))) {
+                    oldestUnsaved = o.updatedAt();
+                }
                 if (o.updatedAt() != null && o.updatedAt().isAfter(newest)) newest = o.updatedAt();
             }
             cursor = pg.nextCursor();
             if (cursor == null) break;
         }
-        saveState("orders.since", newest.toString());
+        // An order that wasn't saved has no row to retry from, so the next pull starts just before it
+        // (Shopify is asked for changes after this moment). Orders already saved are safe to read again.
+        Instant next = oldestUnsaved == null ? newest : oldestUnsaved.minusSeconds(1);
+        saveState("orders.since", next.toString());
 
         // Orders whose last step failed (no stock, closed month…) are tried again.
         for (Map<String, Object> s : orders.stuck()) {
@@ -187,16 +195,17 @@ public class OnlineSyncService {
         return new RunResult(true, changed, summary);
     }
 
-    private void handle(Order o, Instant syncStarted, Map<OnlineOrderService.Outcome, Integer> count, List<String> problems) {
+    /** False when the order itself could not be saved. A later step that failed is flagged on the saved order. */
+    private boolean handle(Order o, Instant syncStarted, Map<OnlineOrderService.Outcome, Integer> count, List<String> problems) {
         OnlineOrderService.Step step;
         try {
             step = orders.record(o, syncStarted);
         } catch (RuntimeException e) {
             problems.add(o.name() + ": " + message(e));
-            return;
+            return false;
         }
         count.merge(step.outcome(), 1, Integer::sum);
-        if (step.next() == null) return;
+        if (step.next() == null) return true;
         try {
             if (step.next() == OnlineOrderService.Action.FULFIL) {
                 orders.fulfil(step.orderId(), o.fulfilledAt());
@@ -209,6 +218,7 @@ public class OnlineSyncService {
             orders.flag(step.orderId(), message(e));
             problems.add(o.name() + ": " + message(e));
         }
+        return true;
     }
 
     // ------------------------------------------------------------------ helpers

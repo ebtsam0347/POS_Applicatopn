@@ -215,6 +215,42 @@ class OnlineSyncIntegrationTest extends IntegrationTestBase {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(true));
     }
 
+    private static Order updatedAt(Order o, String name, Instant at) {
+        return new Order(o.id(), name, o.createdAt(), at, o.cancelledAt(), o.fulfilled(), o.fulfilledAt(), o.refunded(),
+                o.financialStatus(), o.fulfillmentStatus(), o.cod(), o.gateway(), o.customerName(), o.phone(), o.city(),
+                o.address(), o.subtotal(), o.discount(), o.shipping(), o.total(), o.lines());
+    }
+
+    private Instant nextPullFrom() {
+        return Instant.parse(jdbc.queryForObject("select value from online.sync_state where key = 'orders.since'", String.class));
+    }
+
+    @Test
+    void anOrderThatCouldNotBeSavedIsPulledAgain() throws Exception {
+        String admin = adminToken();
+        String gid = (String) linkedItem(admin)[1];
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        Instant failedAt = now.minus(10, ChronoUnit.MINUTES);
+        String bad = "gid://shopify/Order/" + System.nanoTime();
+        Order unsaved = order(bad, null, gid, 1, false, null, null, false); // the database refuses an order without a name
+        String good = "gid://shopify/Order/" + System.nanoTime();
+        orders.clear();
+        orders.add(updatedAt(unsaved, null, failedAt));
+        orders.add(updatedAt(order(good, "#g", gid, 1, false, null, null, false), "#g" + SEQ.incrementAndGet(), now));
+
+        mvc.perform(post("/online/sync/orders").header("Authorization", "Bearer " + admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.ok").value(false));
+        assertThat(orderStatus(good)).isEqualTo("OPEN");
+        assertThat(nextPullFrom()).isBefore(failedAt);
+
+        // Once it can be saved, the pull moves on past both
+        orders.set(0, updatedAt(unsaved, "#b" + SEQ.incrementAndGet(), failedAt));
+        pull(admin);
+        assertThat(orderStatus(bad)).isEqualTo("OPEN");
+        assertThat(nextPullFrom()).isEqualTo(now);
+        assertThat(jdbc.queryForObject("select count(*) from online.orders where shopify_order_id = ?", Integer.class, good)).isEqualTo(1);
+    }
+
     private BigDecimal balance(String code) {
         return jdbc.queryForObject("""
                 select coalesce(sum(l.debit) - sum(l.credit), 0) from accounting.journal_lines l
