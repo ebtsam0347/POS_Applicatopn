@@ -159,7 +159,8 @@ Run all backend tests with `dev-test.bat` (Docker Desktop must be running).
 
 - **Return / exchange**: in the till press **Return**, scan the receipt barcode (or type the bill number), choose the
   pieces and refund as a **credit note** (exchange or later visit), **cash** from the drawer, or **off the customer's
-  account**. Refunds are what the customer actually paid (their share of discounts). Bills older than
+  account**. Refunds are what the customer actually paid (their share of discounts); pieces sold on account and not yet
+  paid for can only come off the account. Bills older than
   `sales.return-days` (default 7) need a manager. A credit note is spent in the till with the *Store credit note* method.
 - **Void**: a whole bill can be voided from **Bills** while its shift is open and nothing was returned from it;
   cashiers need a manager's approval. Stock goes back and the journal entry is reversed.
